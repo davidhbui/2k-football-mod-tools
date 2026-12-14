@@ -1,0 +1,515 @@
+{
+ "schema": "apf2k8_stadium_scne_replacement/v1",
+ "outer_name_id": "0x4c6cc084",
+ "inner_name": "stadium",
+ "inner_type": "SCNE",
+ "source_part_sha256": "2829e384ea6ac8893d272186b939de9613cadcc13ee03ea6337982ed37aefd8d",
+ "source_part_length": 6992000,
+ "new_part_file": "cleveland_wm89_day.scne.bin",
+ "new_part_sha256": "30b94e9d40c82b86e833058150fe53eaff6b189b52fac4b5d2447285f0036a28",
+ "new_part_length": 6992000,
+ "description": "Cleveland wm89 (day): real Cleveland sun; field shadows at the game's ground-map scale (18.05 cm), shade instead of black",
+ "time_of_day": "day",
+ "look_for": "Day/afternoon: shadows from the stands on the field and on the seats; upper deck shaded under the roof.",
+ "extra_parts": [
+  {
+   "inner_name": "crowdanchor",
+   "inner_type": "CDAN",
+   "source_sha256": "4e767ba717118ebaf9577a2ea72b2ac0a0d3f0890ab5e748bfa01fc9600f3ab5",
+   "new_file": "cleveland_crowd_wm89_day.cdan.bin",
+   "new_sha256": "cd6c7b17fed6b1e4bcc9f02c93937dbc3875657f6eadc499079e53d9f53c8f9d"
+  },
+  {
+   "inner_name": "ground_aovis",
+   "inner_type": "TXTR",
+   "block": 1,
+   "source_sha256": "2339ac59120cabfdff4d634918e6a17eb26f0b0185d84257a0225ee169172442",
+   "new_file": "cleveland_ground_aovis_wm89_day.bin",
+   "new_sha256": "3a22e7ac6d02baa5d4be6a925df35b37cbe0565d0818606e5f65b4202b28ba38"
+  },
+  {
+   "inner_name": "dry",
+   "inner_type": "StdS",
+   "source_sha256": "c0c694639b554ceab5095ac0a711e4a32bc31b9fb063da1ee6a8274674f25112",
+   "new_file": "cleveland_wm89_day_dry.StdS.bin",
+   "new_sha256": "55ca1d132844917fa59b7ff45a9f132678dac80d889e54bb9ac3f64f3d550601"
+  },
+  {
+   "inner_name": "stadium",
+   "inner_type": "SCNE",
+   "block": 1,
+   "source_sha256": "8332e7881d23cd60174f617fa1a8357c432e8c6d838cb3aadb68523a63e298d3",
+   "new_file": "cleveland_tex_block1_wm82.bin",
+   "new_sha256": "80d3680e5376218b7a6c042cb19575715dc7c48f5580afbf31df6979ef9c291f"
+  },
+  {
+   "inner_name": "stadium_aovis",
+   "inner_type": "TXTR",
+   "block": 1,
+   "source_sha256": "9a5bd315b7b97de4b2a264575947885c6546cf04c8900c44f517898b5176abf4",
+   "new_file": "cleveland_aovis_wm75_day.bin",
+   "new_sha256": "670e5f2c7f4f18dbd6555e44e9af16f11807f6e4f84d5fa696f67af209049c85"
+  }
+ ],
+ "edits": [
+  {
+   "group": "lamps",
+   "node": "group532",
+   "draw": 1,
+   "material": 75,
+   "vertices": 4,
+   "window": 4,
+   "indices": 4,
+   "slice": 4
+  },
+  {
+   "group": "lamps",
+   "node": "group532",
+   "draw": 3,
+   "material": 75,
+   "vertices": 4,
+   "window": 4,
+   "indices": 4,
+   "slice": 4
+  },
+  {
+   "group": "lamps",
+   "node": "group532",
+   "draw": 5,
+   "material": 75,
+   "vertices": 4,
+   "window": 4,
+   "indices": 4,
+   "slice": 4
+  },
+  {
+   "group": "lamps",
+   "node": "group532",
+   "draw": 7,
+   "material": 75,
+   "vertices": 4,
+   "window": 4,
+   "indices": 4,
+   "slice": 4
+  },
+  {
+   "group": "lamps",
+   "node": "group532",
+   "draw": 9,
+   "material": 75,
+   "vertices": 4,
+   "window": 4,
+   "indices": 4,
+   "slice": 4
+  },
+  {
+   "group": "lamps",
+   "node": "group532",
+   "draw": 11,
+   "material": 75,
+   "vertices": 4,
+   "window": 4,
+   "indices": 4,
+   "slice": 4
+  },
+  {
+   "group": "grass",
+   "node": "warning_track",
+   "draw": 4,
+   "material": 14,
+   "vertices": 720,
+   "window": 1192,
+   "indices": 722,
+   "slice": 1781
+  },
+  {
+   "group": "track",
+   "node": "level3stands",
+   "draw": 2,
+   "material": 27,
+   "vertices": 720,
+   "window": 852,
+   "indices": 722,
+   "slice": 1070
+  },
+  {
+   "group": "seat_box",
+   "node": "level1seats_group",
+   "draw": 0,
+   "material": 61,
+   "vertices": 7168,
+   "window": 15072,
+   "indices": 8959,
+   "slice": 18839
+  },
+  {
+   "group": "seat_yellow",
+   "node": "level2seats_group",
+   "draw": 0,
+   "material": 37,
+   "vertices": 8760,
+   "window": 9440,
+   "indices": 10949,
+   "slice": 11799
+  },
+  {
+   "group": "seat_main",
+   "node": "level3seats_group",
+   "draw": 0,
+   "material": 60,
+   "vertices": 3124,
+   "window": 15200,
+   "indices": 3904,
+   "slice": 18999
+  },
+  {
+   "group": "ads",
+   "node": "signs_group",
+   "draw": 0,
+   "material": 42,
+   "vertices": 592,
+   "window": 1000,
+   "indices": 739,
+   "slice": 1249
+  },
+  {
+   "group": "padwall",
+   "node": "pads_ring",
+   "draw": 0,
+   "material": 64,
+   "vertices": 5972,
+   "window": 9312,
+   "indices": 7464,
+   "slice": 11859
+  },
+  {
+   "group": "dark",
+   "node": "level1stands",
+   "draw": 2,
+   "material": 29,
+   "vertices": 1152,
+   "window": 2452,
+   "indices": 1439,
+   "slice": 3293
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 8,
+   "material": 62,
+   "vertices": 8324,
+   "window": 8325,
+   "indices": 10404,
+   "slice": 12225
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 2,
+   "material": 62,
+   "vertices": 6104,
+   "window": 6106,
+   "indices": 7629,
+   "slice": 7911
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 13,
+   "material": 62,
+   "vertices": 5576,
+   "window": 5577,
+   "indices": 6969,
+   "slice": 7968
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 17,
+   "material": 62,
+   "vertices": 4212,
+   "window": 4212,
+   "indices": 5264,
+   "slice": 6107
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 6,
+   "material": 62,
+   "vertices": 3468,
+   "window": 3468,
+   "indices": 4334,
+   "slice": 4561
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 10,
+   "material": 62,
+   "vertices": 3260,
+   "window": 3261,
+   "indices": 4074,
+   "slice": 4807
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 4,
+   "material": 62,
+   "vertices": 2019,
+   "window": 2019,
+   "indices": 2523,
+   "slice": 3323
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 15,
+   "material": 62,
+   "vertices": 51,
+   "window": 52,
+   "indices": 63,
+   "slice": 71
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 9,
+   "material": 63,
+   "vertices": 3436,
+   "window": 3436,
+   "indices": 4294,
+   "slice": 4619
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 14,
+   "material": 63,
+   "vertices": 2436,
+   "window": 2436,
+   "indices": 3044,
+   "slice": 3269
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 7,
+   "material": 63,
+   "vertices": 1976,
+   "window": 1976,
+   "indices": 2469,
+   "slice": 2659
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 12,
+   "material": 63,
+   "vertices": 1836,
+   "window": 1838,
+   "indices": 2294,
+   "slice": 2552
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 3,
+   "material": 63,
+   "vertices": 1668,
+   "window": 1668,
+   "indices": 2084,
+   "slice": 2239
+  },
+  {
+   "group": "steel",
+   "node": "level3_stair_rails",
+   "draw": 5,
+   "material": 63,
+   "vertices": 244,
+   "window": 528,
+   "indices": 304,
+   "slice": 767
+  },
+  {
+   "group": "masonry",
+   "node": "level1stands",
+   "draw": 4,
+   "material": 34,
+   "vertices": 40,
+   "window": 208,
+   "indices": 49,
+   "slice": 259
+  },
+  {
+   "group": "structure",
+   "node": "level1stands",
+   "draw": 1,
+   "material": 10,
+   "vertices": 6756,
+   "window": 6758,
+   "indices": 8444,
+   "slice": 8909
+  },
+  {
+   "group": "structure",
+   "node": "level3stands",
+   "draw": 0,
+   "material": 10,
+   "vertices": 5712,
+   "window": 5712,
+   "indices": 7139,
+   "slice": 7507
+  },
+  {
+   "group": "structure",
+   "node": "|luxbox_facade",
+   "draw": 0,
+   "material": 10,
+   "vertices": 1392,
+   "window": 4054,
+   "indices": 1739,
+   "slice": 5751
+  },
+  {
+   "group": "steps",
+   "node": "level2stands",
+   "draw": 3,
+   "material": 26,
+   "vertices": 856,
+   "window": 856,
+   "indices": 1069,
+   "slice": 1111
+  },
+  {
+   "group": "steps",
+   "node": "level1stands",
+   "draw": 3,
+   "material": 26,
+   "vertices": 232,
+   "window": 824,
+   "indices": 289,
+   "slice": 1227
+  },
+  {
+   "group": "jumbotrons",
+   "node": "markers",
+   "draw": 0,
+   "material": 0,
+   "vertices": 2,
+   "window": 2,
+   "indices": 0,
+   "slice": 0,
+   "moved": [
+    [
+     "jumboMarker_01Shape",
+     [
+      0,
+      1864,
+      11387
+     ],
+     "jumbotron_1",
+     [
+      0,
+      1867,
+      11387
+     ]
+    ],
+    [
+     "jumboMarker_02Shape",
+     [
+      0,
+      2142,
+      11490
+     ],
+     "jumbotron_0",
+     [
+      0,
+      2145,
+      11490
+     ]
+    ]
+   ]
+  },
+  {
+   "group": "lightbanks",
+   "node": "markers",
+   "draw": 0,
+   "material": 0,
+   "vertices": 4,
+   "window": 4,
+   "indices": 0,
+   "slice": 0,
+   "moved": [
+    [
+     0,
+     32144,
+     [
+      7600,
+      4778,
+      5846
+     ]
+    ],
+    [
+     1,
+     32288,
+     [
+      7901,
+      4778,
+      -3082
+     ]
+    ],
+    [
+     2,
+     32432,
+     [
+      -7939,
+      4778,
+      5543
+     ]
+    ],
+    [
+     3,
+     32576,
+     [
+      -8082,
+      4778,
+      -3415
+     ]
+    ]
+   ]
+  },
+  {
+   "group": "flares",
+   "node": "group537",
+   "draw": 0,
+   "material": 1,
+   "vertices": 230,
+   "window": 230,
+   "indices": 0,
+   "slice": 0,
+   "table_offset": 6984592
+  },
+  {
+   "group": "glow",
+   "node": "group537",
+   "draw": 0,
+   "material": 1,
+   "vertices": 920,
+   "window": 920,
+   "indices": 0,
+   "slice": 0
+  },
+  {
+   "group": "digits",
+   "node": "jumbowall_north",
+   "draw": 0,
+   "material": 0,
+   "vertices": 56,
+   "window": 14,
+   "indices": 0,
+   "slice": 0
+  }
+ ]
+}

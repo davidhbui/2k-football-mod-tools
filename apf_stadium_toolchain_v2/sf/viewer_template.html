@@ -1,0 +1,380 @@
+<title>Soldier Field 1993</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Source+Sans+3:wght@400;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Same layout as the Cleveland viewer: one 3D stage, camera stops, layer toggles, spec cards. */
+:root{
+  --bg:#eef0f2; --panel:#ffffff; --fg:#151c27; --muted:#5a6473; --line:#d4d9e0;
+  --accent:#c4501b; --accent-ink:#ffffff; --navy:#0f2246; --sky:#a9c1d6; --chip:rgba(255,255,255,.8); --chip-ink:#15202e;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"Source Sans 3","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#10141b; --panel:#181e28; --fg:#e6eaf0; --muted:#98a2b2; --line:#2a3240;
+  --accent:#e8743f; --accent-ink:#1a0c05; --navy:#9fb6e0; --sky:#6c87a1; --chip:rgba(16,20,27,.8); --chip-ink:#e6eaf0; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#10141b; --panel:#181e28; --fg:#e6eaf0; --muted:#98a2b2; --line:#2a3240;
+  --accent:#e8743f; --accent-ink:#1a0c05; --navy:#9fb6e0; --sky:#6c87a1; --chip:rgba(16,20,27,.8); --chip-ink:#e6eaf0; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:18px}
+header{display:grid;gap:6px}
+h1{font-family:var(--display);font-weight:700;font-size:clamp(28px,4vw,40px);letter-spacing:.01em;margin:0;text-transform:uppercase;color:var(--navy);text-wrap:balance}
+h1 span{color:var(--accent)}
+.sub{color:var(--muted);margin:0;max-width:78ch}
+.tag{display:inline-block;font:600 12px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:1px 7px;margin-right:6px;vertical-align:2px}
+.stage{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--sky);aspect-ratio:16/9;max-width:100%}
+@media (max-width:640px){.stage{aspect-ratio:4/5}}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hint{position:absolute;left:12px;bottom:10px;font:12px var(--mono);color:var(--chip-ink);background:var(--chip);padding:3px 8px;border-radius:4px}
+.load{position:absolute;inset:0;display:grid;place-items:center;font:600 14px var(--body);color:var(--chip-ink)}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.controls .label{font:600 12px var(--body);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-right:4px}
+button{font:600 14px var(--body);border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:7px 12px;border-radius:6px;cursor:pointer}
+button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
+.card h2{font-family:var(--display);font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:20px;margin:0 0 8px;color:var(--navy)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}
+dt{color:var(--muted)} dd{margin:0;font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums}
+.legend{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.legend li{display:grid;grid-template-columns:14px 1fr auto;align-items:center;gap:8px;font-size:14px}
+.legend .m{color:var(--muted);font:12px var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid var(--line)}
+ul.notes{margin:0;padding-left:18px;display:grid;gap:4px}
+</style>
+<div class="wrap">
+  <header>
+    <h1>Soldier Field <span>1993</span></h1>
+    <p class="sub"><span class="tag">__TAG__</span>Inside the wall: game field only. Drag to orbit, scroll or pinch to zoom.</p>
+  </header>
+
+  <div class="stage">
+    <canvas id="view" aria-label="3D model of Soldier Field as it stood in 1993"></canvas>
+    <div class="load" id="load">Building stadium…</div>
+    <div class="hint">1 grid square = 10 m · north is +z</div>
+  </div>
+
+  <div class="controls" role="group" aria-label="Camera">
+    <span class="label">Camera</span>
+    <button data-cam="south" aria-pressed="true">Aerial from the south</button>
+    <button data-cam="west">Aerial from the west</button>
+    <button data-cam="sw">Over the south-west corner</button>
+    <button data-cam="stands">West stands, south end zone</button>
+    <button data-cam="colonnade">East colonnade</button>
+    <button data-cam="north">North end</button>
+    <button data-cam="top">Plan</button>
+    <button data-cam="chicago">Chicago from the south</button>
+    <button data-cam="cxplan">Chicago plan</button>
+  </div>
+  <div class="controls" role="group" aria-label="Layers">
+    <span class="label">Layers</span>
+    <button data-layer="colonnade" aria-pressed="true">Colonnades and skyboxes</button>
+    <button data-layer="seats" aria-pressed="true">Seats</button>
+    <button data-layer="surround" aria-pressed="true">Park District building</button>
+    <button data-layer="stadiumfield" aria-pressed="true">Stadium field</button>
+    <button data-layer="field" aria-pressed="true">Game field</button>
+    <button data-layer="chicago" aria-pressed="true">Chicago surroundings</button>
+    <button id="tog-night" aria-pressed="false">Night</button>
+  </div>
+
+  <div class="grid">
+    <section class="card"><h2>Dimensions in the model</h2><dl id="dims"></dl></section>
+    <section class="card"><h2>Parts</h2><ul class="legend" id="legend"></ul></section>
+    <section class="card">
+      <h2>To check against the photos</h2>
+      <ul class="notes">
+        <li>SF56 (your photo): Chicago surroundings round Soldier Field as they were in 1993 — the Loop and Near North skyline to the north (Sears Tower to the north-west, Amoco, Hancock, the Prudential towers, AT&amp;T, 311 South Wacker and the rest), the Field Museum just north of the stadium, the Shedd Aquarium on the lakefront, the Adler Planetarium and Meigs Field on Northerly Island, Burnham Harbor and Lake Michigan to the east, the parking lots between the stadium and the lake, Lake Shore Drive on its old route east of the stadium, Grant Park, the rail yards to the west and McCormick Place to the south. Real positions, pulled in towards the stadium beyond 300 m with every building scaled by the same amount, so each fills the same angle from the field as the real one (the game only draws the surroundings within a limited distance). Use the Chicago surroundings button and the two Chicago cameras.</li>
+        <li>SF57: the Chicago surroundings are now in the game. Metro Stadium reads them for every home team (they are built into the shared suburb surroundings set, which no stadium uses once the surroundings patch is in). The ground now runs from just inside the stadium wherever Soldier Field meets the ground out to 740 m, so there is no empty ring round the stadium from the high cameras, and nothing pokes into the bowl; under the raised south curve stands it carries on underneath, so you see ground there rather than a hole. A distant band at 740 m carries the far North Side high-rises, the lake to the horizon and the low city to the south and west. The buildings that face the stadium are drawn in the game (the far sides are left out, since the game draws the surroundings without depth). Same stadium as SF55.</li>
+        <li>SF58 (your photo of a lit tower): bigger glows on the light-tower heads, the same size Cleveland's racks use in the game — 3 glow sprites per tower head, each 7.2 m across, so the whole head blooms like the photo instead of showing small separate dots. The colonnade attic lamps keep their small glows. (The glow sprites are a game-only effect; this viewer doesn't draw them.)</li>
+        <li>SF59 (your screenshot: seeing through the stands where the seats are): nothing was actually missing; the step surface showing between the seats was lit unevenly in the game. Its triangles are big (one spans many rows) and its corners sit right under the seats, so some corners were in a seat's shadow and some weren't, and the light swung from sunlit cream to sky-blue shade across each section in diagonal patches. The blue patches looked like sky through the seats. Now the step surface is lit evenly, as the shade under the seats: no seat shadows, the light averaged over 15 m, only a hint of sun, and less sky so the shade isn't blue. Game only; the viewer's look is unchanged.</li>
+        <li>SF60 (your photo): the light poles and tower heads (crossbars, catwalk and railing) are galvanised silver instead of near-black steel, on all 10 towers. The other steel (north-end frame, rails, attic light racks) stays dark.</li>
+        <li>SF61 (your screenshots): a working scoreboard. In the game the north board now carries Metro Stadium's own HOME and AWAY panels side by side along the top and its DOWN / TO GO / BALL ON / QTR / clock panel centred below, with the game's 14 live digits (scores, down, to go, ball on, quarter, game clock) placed on their cells, so they update during play. The video screen is gone: both of Metro's screens are parked inside the board box. The viewer shows stand-in panels of my own (no game art in the published page).</li>
+        <li>SF62 (your sketch): the scoreboard is laid out as one row (HOME on the left, the DOWN / TO GO / BALL ON / QTR / clock panel in the middle, AWAY on the right, HOME and AWAY level with the middle of the clock panel) under a full-width SOLDIER FIELD banner in the same dot-matrix style with a yellow frame. The banner is my own painting, written into an unused strip of the scoreboard texture.</li>
+        <li>SF63 (your colonnade photos): new limestone textures, all my own paintings. Walls, entablatures, attics and pavilions are coursed ashlar blocks with soft weathering; every column shaft is fluted (20 flutes round, Doric, with drum joints); and a Doric frieze runs along both faces of each colonnade and all four sides of each pavilion, with triglyphs over every column and wreath roundels in the metopes between them. The glass keeps its own dark window look.</li>
+        <li>SF64 (your screenshots: the stands looked see-through): game-only fix. Metro's stands are built the same way as ours (a seat back and a seat pan per row on a concrete deck), so the seats weren't the problem. The surface between the seats had kept the bump map of the Metro material it was copied from, a railing's. Laid over the steps, it lit the gaps in pink, blue and cream bands that changed from row to row and read as sky through the stands. That surface, the limestone, the frieze and the column shafts now use Metro's own mild concrete bump map. Nothing else changed: 16 bytes per scene.</li>
+        <li>SF77 (your close-up of the seats): no more black outlines round the seats. What shows through each seat's see-through edges is the seating step behind it, and that was lit as if deep in shadow and painted with a dark crease. It now reads as light concrete, as in Metro: the step's light under the seats went from 30 % / 45 % to 70 % / 90 % (sun / sky), and the painted shade and crease are much fainter.</li>
+        <li>SF78 (your red boxes on the south curve skyboxes): some bays showed the outside through the glass. Ten of the curve's room back walls were facing outward, and the game skips faces that point away from the camera, so those rooms vanished. The skybox rooms and glass now always face the field.</li>
+        <li>SF79 (your red boxes on the field shadows, day and afternoon): the field's shadow map was drawn at the wrong scale for Metro Stadium. Measured on Metro's own afternoon shadows, its map is 18.05 cm per texel, not the 19.35 cm of the Cleveland work, so in the game our map came out 7 % too small: black bands 2 to 4 m wide along every wall, and the west wall's afternoon shadow 5.7 m wide instead of 3.7 m. The stand shadows on the field are now shade (about half as bright as sun, like the players' own shadows) instead of black. Day: the sun is high in the south-southwest, so only a thin shadow lies along the south curve. Afternoon: the sun is low in the southwest, so the west wall and the west light towers cast shadows eastward onto the field.</li>
+        <li>SF80 (your close-up of the steps: "grainy"): the grain came from the bump (normal) map, not the step painting. Since SF64 the seating steps borrowed Metro's rough-concrete bump map. Stretched over the step surface (30 m per repeat along the rows), it lit the treads and the aisle steps in a speckle. The steps now have their own perfectly flat bump map, so only the step painting shows: riser, nose edge, tread and soft streaks. The painting's fine grain is also a third of what it was.</li>
+        <li>SF81 (your top-down view: "light towers parallel with the curve of the stands"): each tower head now faces straight in across the rim at its own foot, so its lamp rows run along the curve. Before, they all aimed at the field centre and sat at an angle to the rim. This covers the 6 south-curve towers and the 2 north corner towers. The poles stay where they were, and the glows follow the heads.</li>
+        <li>SF82 (your skybox close-up): the back walls inside the skyboxes are a darker tan now, about 70 % as bright as before (the TV box and the picture box both).</li>
+        <li>SF83 (your close-ups of cut-off seats at the aisles): every run of seats now holds whole seats only. A run that didn't fit a whole number of 50 cm seats used to end in a half or sliver seat at the aisle or at a cut. That part-seat is now left off, so the step shows there like the aisle. About 1,260 seat-widths went (2.4 %), and the crowd follows: no fan sits in a removed part-seat.</li>
+        <li>SF84 (your shots of the south curve): no more gaps round the curve. Each straight piece of the curved outer wall, rim deck, parapet and skybox band was pushed out along its own direction, so neighbouring pieces stopped short of each other. That left wedge-shaped slits in the outside wall and notches in the deck edge. The pieces now share their corners, including where the two halves meet at the south apex.</li>
+        <li>SF85 (your close-up of a side skybox end): the skybox glass stands 0.7 m out in front of the box, so each end of each glass level had an open side you could see into. Each end now has a small glass side panel (0.7 m by 3 m, both levels, both ends of both side boxes), seen from either side.</li>
+        <li>SF86 (your screenshots of the flat skyline strips round the horizon): the distant skyline band at 740 m (the painted ring of far high-rises and the lake horizon) is removed from the surroundings, in the game and in this viewer. The modelled Chicago buildings (the Loop with the Sears Tower, the Field Museum and the rest), the ground map and the lake stay. Nothing in the stadium changed.</li>
+        <li>SF87 (your screenshot of the tarp rolls at the end-zone corners): the rolled tarps are gone from every field in the game, not just Soldier Field. They are part of the game's shared sideline props (benches, carts, heaters), 20 sets for warm and cold weather. Each stadium uses one set, so each set was cleaned: 2 to 4 rolls in most sets, set 03 has 4 at each end, sets 05 and 08 put them along a sideline. Their shadows went too, and every other prop is untouched. The practice set (10) never had them. This viewer never showed the game's sideline props, so it looks the same.</li>
+        <li>SF88 (your shots looking up through the side skybox glass): you could see through the room ceilings. The game draws each surface from one side only, and the upper level's ceiling had been turned to face up, so from below through the glass it vanished. Both carpets faced down too. Now every skybox ceiling (both side levels and the south curve band) faces down into its room, the carpets face up, and the partition walls between boxes show from both sides.</li>
+        <li>SF89: no change to Soldier Field; the installer puts Cleveland WM89 back in Landmark first (its sun and field shadows were redone).</li>
+        <li>SF90 (your request to check the seat shadows): the seats were right; the crowd was not. Fans in stands with the sun behind them came out sunlit over dark seats. Each fan is now lit as if facing the field, so a backlit crowd sits in shade like its seats.</li>
+        <li>SF91 (the toolchain&rsquo;s shadow rules): Soldier Field isn&rsquo;t square to the compass. Measured on your 2019 satellite images, its north end points 3.8&deg; west of true north. The sun now keeps its real compass bearing (197&deg; by day, 233&deg; in the afternoon) and is turned into the stadium&rsquo;s own frame, so the stand lighting, the crowd, the field shadows, the game&rsquo;s own lighting and this viewer&rsquo;s sun all move by 3.8&deg; together. The Chicago surroundings turn by the same angle: the buildings, roads and lake shore keep their real compass directions, while the lawns and apron round the stadium stay square to it.</li>
+        <li>SF92 (your request): the SF90 crowd change is gone, and Soldier Field uses the shadow rules from the Tampa work (TG11). Each seat takes its light from 70 cm above it, with no test of which way the seat faces, so empty stands read evenly lit and only real structures cast shade (the west colonnade and skyboxes in the afternoon). The crowd is lit at head height, as in SF89. The 3.8&deg; turn of the sun and surroundings from SF91 stays.</li>
+        <li>SF76 (your screenshot of the flickering windows): the Park District building's windows now stand clear of the wall, so they no longer flicker in the game. They used to sit only 2–4 cm off the wall. Now the black windows on the end wings and the back are 15 cm out, the tall centre glass 12 cm, and the floor bands across it 22 cm, so they stay in front of the glass. The small doors on the side portals moved out to 8 cm for the same reason.</li>
+        <li>SF75 (your request): the skybox glass is a step darker again — a deeper smoked blue-grey and a little less see-through (alpha 186 instead of 168), so the rooms read dimmer behind it.</li>
+        <li>SF74 (your field-level screenshot): the navy pads are gone. The field wall all the way round is now the same concrete as the tunnel walls, using the very same game material, so the two match. It keeps its shape (2.1 m tall, with its top), just without the pad seams.</li>
+        <li>SF73 (your skybox screenshot): the skybox windows are tinted darker. The glass is now my own smoked blue-grey painting with the same three panes and transom, about two-thirds opaque instead of Metro's lighter, more see-through grey, so the lit rooms behind show through dimmer. The frames are dark grey.</li>
+        <li>SF72 (your pavilion roof photo): the four pavilion roofs now have terracotta barrel tiles I painted — rounded caps with pans between them, courses that lap over each other with a shadow under each row, and a little colour variation and weathering from tile to tile — and a raised ridge cap of the same tiles along the top. Before, the game drew the roofs as one flat brown.</li>
+        <li>SF71 (your screenshot of the plain red boards): the ad boards round the top of the stands now carry ten 1990s-style ads I painted, all invented sponsors: Lakeshore Lager, Prairie Cola and Midway Motor Oil (the same as on the scoreboard), SkyPage pagers, Hyper-Cell batteries, Turbo-Blast sports drink, Windy City Pizza, Northshore Savings, Reel Time Video and Velocity sneakers. Each half of a board shows one ad, so neighbouring boards differ. They replace Metro's modern ad sheet, and the boards are now shown at Metro's own brightness (they were dimmed to a third, which made them look like dull red slabs).</li>
+        <li>SF70 (the proper fix for the see-through seats): Metro's own seat texture is back, see-through edges and all, and the game now draws things in the right order. The seating steps, every bit of concrete, the walls, skyboxes and colonnade columns are all drawn before the seats, and the seats only come from the four seat groups (none of them from the early camera-booth draw any more). Whatever shows through a seat's cut-outs is the step behind it, as in Metro and the other stadiums. Drawn after the seats are only some steel railings and framework, the far part of the colonnade stone (at least 3.6 m from any seat) and the light glows. The viewer looks the same.</li>
+        <li>SF69 (your close-ups of the seats): the see-through between the seats is fixed. The game's seat texture is cut out around each seat, and our seating steps are drawn after the seats, so the cut-outs showed the ground outside the stadium (the green). The seat texture is now solid, and the cut-outs are a dark shadow between the seats. The viewer always drew the seats solid, so it looks the same.</li>
+        <li>SF68 (your tower screenshot): each light-tower head now has 8 glows in two rows of four instead of 3, and each one is smaller (2.2 m half-size instead of 3.6 m) so the eight read as separate lamps rather than one bright slab. The colonnade lamps keep their 2 small glows each. The game draws these glows; the viewer does not.</li>
+        <li>SF67 (your photo of the 1990s board): the scoreboard now follows that board. A red band runs across the top with an ad at each end, the black centre column has the quarter and clock at the top and DOWN, TO GO and BALL ON below, the dark message matrix fills the left, HOME and GUEST sit on the right either side of an analogue clock, and a red ad band runs along the bottom. The SOLDIER FIELD banner is gone and the casing is light grey. The sponsors are made up (Lakeshore Lager, Prairie Cola, Midway Motor Oil), not real brands. In the game all 14 numbers are still live; the viewer shows only their unlit cells.</li>
+        <li>SF66 (your screenshot of the tarps): the two rolled tarps lying at the corners of the south end zone are gone. They belong to the game's shared sideline prop set rather than to the stadium, so Metro now uses prop set 6 instead of set 4, and both the warm and cold versions of set 6 have the two rolls and their shadows hidden. Benches, heaters and the other sideline props stay. The only other stadium that uses set 6, Wolfram &amp; Hart Coliseum, loses its tarps too. The viewer doesn't draw the game's sideline props, so nothing changes here.</li>
+        <li>SF65 (your skybox photo, Metro's boxes and the other stadiums): skyboxes are built the way the game's own stadiums do them, with see-through glass over real rooms behind it. Both levels of boxes on each side, and the luxury band round the south curve, now use Metro's own window glass (three panes and mullions per 3.8 m box). Behind the glass is a room with a carpet floor, a ceiling and partition walls between the boxes, and a back wall I painted with ceiling lights, a TV or a picture, a wood counter and a row of seated fans; the rooms are lit even at night. Light frame posts sit between the boxes and a ledge runs over each glass band. The viewer shows a stand-in glass (no game art in the published page).</li>
+        <li>SF54 (your request): the field-wall pads are taller — 2.1 m, up to the first seat row (were 1.4 m) — with a closed back where they stand above the seating slope, and Chicago navy instead of teal.</li>
+        <li>SF52 (your request): the sun is now where it is in Chicago — south of the stadium, not north. Day scene: bearing 197° (just west of south), 39° up (about 1:30 pm in mid-October); afternoon: bearing 233° (southwest), 24° up (about 3:45 pm). The game's lighting direction, our baked stand lighting and the ground shadows all follow. This viewer's sun uses the afternoon position.</li>
+        <li>SF51 (your boxes and arrows): the two north poles are shortened so their lamp heads finish level with the scoreboard's top (35.3 m; they were up at 47 m), and a light tower like the south ones now stands on the rim at each north corner, just north of the north pavilions — 10 towers in all.</li>
+        <li>SF50 (your photos): the floodlights along both colonnade attics now match the real ones: 19 a side, each a row of six round lamps on a bar raised on two legs, with a small box on top in the middle (same lamp texture as the towers).</li>
+        <li>SF49 (your red lines): 6 light towers round the south curve (3 a side, none on the apex) and 2 at the north end (x ±51 m), all moved in close behind the back row — 1 m behind the top row on the south curve, just behind the north stands' back wall (they used to stand 3.4 m back on the box roof, and on the old north stands at z 150).</li>
+        <li>SF48 (your request, photo): the light towers (9 round the south curve, 4 on the old north stands) now carry three rows of eight round floodlights on steel crossbars, with a railed catwalk underneath, like the photo. The lamps are our own painted texture, cut out between the lamps.</li>
+        <li>SF47 (your request): the seating slope under the seats now shows steps in the game, like the Cleveland stands: each row has a riser face, a bright nose edge, the tread and a dark crease at the next riser, lined up with the seat rows (our own painted texture, 4 rows per repeat). The viewer uses the same texture.</li>
+        <li>SF46 (your request): the field wall is now a row of teal pads like the stock stadiums: 1.6 m pads with dark seams, rounded edges and soft folds (our own painted texture), standing 15 cm out from the concrete with a padded top. Until now the wall sat exactly on the concrete front riser, which made the speckled dark band in the game.</li>
+        <li>SF45 (game build): no see-through stone, steel, roof tiles, glass or lamps; the game now uses solid materials for all of them.</li>
+        <li>SF44 (your request): the seats are individual seats, not a solid bench. Each 50 cm of a row now shows one seat back and one cushion with a gap to the next, laid out exactly as the game's own seat texture is (Metro and Landmark use 2 seats per metre). Each run of seats starts with a whole seat at the aisle edge. In the game the gold seats now use the same seat texture as blue and red, with their own gold tint. Zoom into a stand to see them.</li>
+        <li>SF43 (your request): inside the wall Soldier Field now uses only the game field. The game's own grass round the field reaches past every wall (x −67 to +75 m, z ±102 m), so our stadium field inside the wall is gone; the stadium field is only the ground beyond the wall. The Game field button shows or hides both parts of the game field (the field with its border, and the game's grass round it); the Stadium field button shows or hides the ground beyond the wall.</li>
+        <li>SF42 (game build, your request): the stadium field (our ground, mid green here) now runs from the wall right up to the game field. The game field (the striped field and its 6 ft white border, 52.4 × 113.4 m) is drawn by the game itself, and the stadium field never covers it, or the yard lines would disappear in the game. Use the Stadium field and Game field buttons to see each on its own.</li>
+        <li>SF41: first fix for the hidden yard lines seen in the game: the stadium field stopped at the game field's border + 3 m.</li>
+        <li>SF39–SF40 (game builds): Soldier Field installed in Metro Stadium for day, afternoon and night, with a crowd of 51,854 and lights on Soldier's own lamps. Metro gets the Chicago skyline surroundings for Bears home games. The model is unchanged, except that the seat rows are joined into strips to fit the game, which isn't visible here.</li>
+        <li>SF38 (1990s photo): a row of luxury boxes now runs round the top of the south curve, behind the last row of seats, from one south pavilion round to the other. It is a glazed band about 2.3 m tall on a 1 m sill wall, under a flat concrete roof 4.1 m above the top row that overhangs the last row a little. It is 6 m deep, with a limestone back wall and end walls by the pavilions. The south curve's light poles now stand on the box roof.</li>
+        <li>SF37: the three ad boards that stood in front of the scoreboard are gone, leaving 14 boards round the north end.</li>
+        <li>SF36: there are fewer ad boards and they're spread out: 17 boards, each 7 m wide with a 7.5 m gap between them, still running round the whole north end on the back wall and centred on the field's axis.</li>
+        <li>SF35: the red ad boards now run all the way round the north end on the back wall, from pavilion to pavilion and round both corners. That is 32 boards, each 7 m wide with 0.5 m gaps, centred on the field's axis and bent to follow the curve.</li>
+        <li>SF34: a low concrete wall now runs right behind the last row of seats round the whole north end, from pavilion to pavilion. It is 1.1 m high and 40 cm thick, with a cap and a short face on the back. The red ad boards stand on top of it, following the curve.</li>
+        <li>SF33: the four pavilions' limestone towers below the deck are back, in case they show from inside across the open corners. The rest of the inside-only cut stays.</li>
+        <li>SF32 seat colours (your boxes): gold on the east side and red on the west side fill one block down each side, with every edge on an aisle. Below the walkway the block runs from the aisle at the northern side tunnel (z 57) to the aisle at the last tunnel before the south curve (z −51). Above the walkway it runs from the aisle between the corner tunnel and the next one (z ≈ 66) to the aisle between the last two side tunnels (z ≈ −60). Everything else, including the corners, the north end and the south curve, is blue.</li>
+        <li>SF31: the walkway round the stands now sits level with the first row of seats above it, so there's no step up from the walkway to those seats (it used to be a 0.66 m step). Instead, a concrete face about 0.7 m high at the walkway’s front edge drops to the rows below. The tunnel floors sit at the new walkway level.</li>
+        <li>SF30: the zigzag ramps outside the north-west and north-east corners are gone.</li>
+        <li>SF29 (inside-only): the outer walls you can't see from inside the stadium are gone. That covers the curved outer facade and its windows round the south end, the walls under the colonnade decks and the lower parts of the old north stands' outer and back walls. Only the parapets along the top edge stay, so the rim still has its edge from inside. The building's walls below the old stands' top are gone too.</li>
+        <li>SF28: the low block of red field-level box seats between the south end zone and the curved stand front is gone (about 1,250 seats); that area is grass now, out to the south curve's front wall.</li>
+        <li>SF27: the 9 light poles round the south curve stand on the rim walkway just behind the top row, evenly spaced from the south pavilions round to the apex. They used to follow a plain ellipse that cut inside the real rim, so the ones on the diagonals floated over the seats.</li>
+        <li>SF26: the big field tunnel in the south curve is now centred on the curve's apex (x 0), in line with the seating tunnel and centre aisle above it; it used to sit 4 m to the east.</li>
+        <li>SF25: the centre section of the old north stands is lowered too, so the whole old north end tops out flush with the bowl's rim, 19.3 m, from wall to wall. The Park District building now sits on it at 19.3 m, about 7 m lower than in the 2001 photo.</li>
+        <li>SF24: the old north stands' side sections (the bleacher corners) now top out level with the bowl's rim, 19.3 m, instead of rising to 26 m. They start just behind the rim deck, so they no longer poke above or into the stands' corners, and the outer walls are level with the rim. The centre section still climbs to 26 m at the building, standing up from the side sections behind a concrete face with a parapet along the diagonals.</li>
+        <li>SF23: the steel columns and braces under the north stands are gone, and so is the video board on its tower at the north-west corner. The main scoreboard behind the north stands stays.</li>
+        <li>North field tunnels (SF21, measured on the 2001 photo): they now sit at the corners of the end-zone block, 41.5 m either side of centre, where the blue end block meets the red and gold corners. Each is 5.5 m wide and runs 16 rows up from the field (they used to be 29 m out, where the photo shows unbroken seats). Most of each tunnel's width lies beyond the end of the north front, behind the corner seats, so SF22 cuts those seats away on a diagonal from the tunnel's outer wall down to the side front at z 55. The cut has a concrete floor, a cut face with a rail, and a gap in the field wall, so the mouth opens straight onto the field.</li>
+        <li>Side stands (SF19, from your satellite view, unrolled through the field border): the rows, aisles and tunnels now run square to the sideline from z 55 m in the north down to −40 m, where the south curve starts. Before, they fanned towards the south curve from −10 m on, so the south half's aisles leaned badly. Ten tunnels go down each side, about 14.4 m apart: z 74.5 (corner), 57, 42, 28, 14, −0.5, −15, −35, −51 and −69 (curve). Below the walkway an aisle runs from the field wall up to each tunnel.</li>
+        <li>Above the walkway (SF20, your marked screenshot) the aisles run midway between the tunnels, from the walkway up to the back row, so none runs into the back of a tunnel. This applies all round the sides and the south curve; the north end-zone block already had its upper aisles between the tunnels. The tunnel at the south apex now has its full width (the model's loop starts there and had cut it in half).</li>
+        <li>The field tunnel at the south end of each sideline moves from z −44 to −24.5, just north of the south pavilion as the satellite shows. It is 5.5 m wide and 14 rows deep.</li>
+        <li>North end-zone block (SF17, measured on your crop of the 2001 empty-stadium photo through its solved camera): between x ±39 m the rows run straight, so the 6 tunnels (x ±8, ±23.5, ±39) and every aisle run parallel to the sidelines. Below the walkway the aisles run up in line with the tunnels. Above the walkway they run between the tunnels at x 0, ±16, ±31.5 and ±45, with no aisle above a tunnel mouth. Only the corners fan, and their aisles follow the corner tunnels round (diagonal, as in the photo).</li>
+        <li>Below the walkway the north corners keep the side colour (red west, gold east) right up to the end-zone block; blue starts above the walkway.</li>
+        <li>North end outside the stands (SF18): behind the new steel north stands the old north stands stay, empty. They slope down towards the field to the ground just behind the new stands' back (121.5 m from midfield) and rise to 26 m at the Park District building's front (182 m). The centre section's rows run parallel to the end line. The two side sections' rows run parallel to the sidelines and slope down inwards, wrapping round the new stands' corners. They meet the centre section on your traced diagonals, from the end-zone block's corners (±39 m) to the outer top corners (±86 m). That is the hip-roof pattern in the satellite view, where the new stands' back throws a big shadow onto the low part of the old stands.</li>
+        <li>Bleachers sit on the side sections: dark on the west, bare aluminium on the east. Vomitory portals: 9 in a row near the top of the centre section (14.6 m apart, measured on the 2001 photo), and 4 down each side section opening towards the field. A walkway runs along the top in front of the building, and the outer limestone walls go down to the ground, level along the top.</li>
+        <li>The scoreboard now stands on tall legs from the ground just behind the new stands, and the light poles stand on the old stands.</li>
+        <li>Park District building: 132 m wide, 21 m tall above the top of the old stands, front 182 m north of midfield, with 24 tall window bays between plainer end wings.</li>
+        <li>Under the seats the concrete is one smooth slope per section, striped like Landmark’s seating texture and running through the middle of each row. The aisles are the same smooth slope, as in the game’s own stadiums, so there are no real steps left. This is the Cleveland WM40 method.</li>
+        <li>The skyboxes and press box on each side are a slim two-level glass band tight against the colonnade, between the pavilions, with the seats running right up to them (they used to stick out about 11 m over the stands).</li>
+        <li>Five big field-access tunnels, cut from the field wall up through the lower 11–16 rows: one in the middle of the south curve (it opens straight onto the grass behind the south end zone), one at the south end of each sideline, and one at each corner of the north end-zone block. Each runs straight out from the field wall, square to it, even where the rows fan round the corners. It has a floor at field level, walls that rise with the stands, rails, and a tall dark mouth with a sign band above it.</li>
+        <li>Tunnels, walkway and aisles traced from the 2001 empty-stadium aerial (unrolled through its solved camera): a walkway runs right round the stands at rows 28–29, and 37 tunnels open onto it and run up 7 rows into the upper seats (10 down each side, 8 round the north end, 9 round the south curve). An aisle runs through every tunnel from the field wall to the back row, with evenly spaced aisles in between where there are no tunnels. Below the walkway, the north end-zone block’s aisles run straight, parallel to the sidelines, from each tunnel down to the field wall.</li>
+        <li>Both ends refitted to the 2001 aerial, with its camera solved from the field corners: the north end now runs 12 m deeper to a flat back with rounded corners (redrawn to your traced line: corners about 4 m rounder, back at 121 m), and the south curve is 12 m shallower and squarer.</li>
+        <li>The south stands start on a curved front (an arc 20 m behind the end zone), with grass between the end zone and the arc.</li>
+        <li>The pavilions sit at 30 m south and 63 m north of midfield.</li>
+        
+        <li>Floodlights: a row of fixtures along each colonnade's attic, plus short light poles on the south curve rim.</li>
+        <li>The scoreboard face uses placeholder text.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const DATA = __DATA__;
+(function(){
+  const canvas = document.getElementById('view');
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true, preserveDrawingBuffer:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+  const scene = new THREE.Scene();
+  const SKY_DAY = new THREE.Color('#a9c1d6'), SKY_NIGHT = new THREE.Color('#0b1220');
+  scene.background = SKY_DAY.clone();
+  scene.fog = new THREE.Fog(SKY_DAY.clone(), 1200, 3200);   /* SF56: the Chicago skyline sits 600-850 m out */
+  const camera = new THREE.PerspectiveCamera(40, 16/9, 1, 5000);
+  const controls = new THREE.OrbitControls(camera, canvas);
+  controls.enableDamping = true; controls.maxPolarAngle = Math.PI*0.495;
+  const hemi = new THREE.HemisphereLight(0xdfe9f5, 0x4a4a3a, 0.75); scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff3dd, 0.85); sun.position.set(__SUNPOS__);   /* SF91: soldier_shade.SUN['afternoon'] x 400 (Chicago afternoon sun, true bearing 233 deg, 24 deg up; model frame turned 3.8 deg) */ scene.add(sun);
+
+  function b64(s, T){ const bin = atob(s); const u = new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i); return new T(u.buffer); }
+
+  function faceTexture(kind){
+    const c = document.createElement('canvas'); c.width = 1024; c.height = kind==='sb' ? 352 : 560;
+    const g = c.getContext('2d');
+    g.fillStyle = '#121316'; g.fillRect(0,0,c.width,c.height);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    if(kind==='sb'){
+      g.fillStyle = '#0f2246'; g.fillRect(0,0,1024,70);
+      g.fillStyle = '#ffffff'; g.font = 'bold 50px Arial Narrow, Arial'; g.fillText('SOLDIER FIELD', 512, 37);
+      const cell = (x,lbl,val,col)=>{ g.fillStyle='#d9d4c4'; g.font='bold 34px Arial'; g.fillText(lbl,x,105);
+        g.fillStyle='#000'; g.fillRect(x-95,128,190,120); g.fillStyle=col; g.font='bold 104px Courier New, monospace'; g.fillText(val,x,192); };
+      cell(150,'HOME','14','#ff7a2a'); cell(874,'VISITOR','10','#ff7a2a');
+      g.fillStyle='#000'; g.fillRect(352,110,320,140); g.fillStyle='#ffd23a'; g.font='bold 100px Courier New, monospace'; g.fillText('8:42',512,182);
+      g.font='bold 30px Arial'; g.fillStyle='#d9d4c4';
+      ['DOWN','TO GO','BALL ON','QTR'].forEach((t,i)=>{ const x=165+i*231; g.fillText(t,x,282); g.fillStyle='#ff7a2a'; g.font='bold 44px Courier New, monospace'; g.fillText(['3','7','34','2'][i],x,322); g.fillStyle='#d9d4c4'; g.font='bold 30px Arial'; });
+    } else {
+      const gr = g.createLinearGradient(0,0,0,560); gr.addColorStop(0,'#26466e'); gr.addColorStop(1,'#0f1b2c');
+      g.fillStyle = gr; g.fillRect(24,24,976,512);
+      g.fillStyle='#e8743f'; g.font='bold 120px Arial Narrow, Arial'; g.fillText('CHICAGO', 512, 230);
+      g.fillStyle='#ffffff'; g.font='bold 64px Arial Narrow, Arial'; g.fillText('WELCOME TO SOLDIER FIELD', 512, 360);
+    }
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+  }
+
+  const groups = {}; const lampMats = [];
+  const legend = document.getElementById('legend');
+  Object.entries(DATA.parts).forEach(([name, d]) => {
+    const pos = b64(d.p, Float32Array);
+    const idx = d.w===2 ? b64(d.i, Uint16Array) : b64(d.i, Uint32Array);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    let mat;
+    if(name==='sb_face' || name==='vb_face'){
+      // the scoreboard faces -z (seen from the field, +x is on the viewer's left)
+      const uv = name==='sb_face' ? new Float32Array([1,0, 0,0, 0,1, 1,1]) : new Float32Array([0,0, 1,0, 1,1, 0,1]); geo.setAttribute('uv', new THREE.BufferAttribute(uv,2));
+      mat = new THREE.MeshBasicMaterial({map: faceTexture(name==='sb_face'?'sb':'vb'), side: THREE.DoubleSide});
+    } else if(d.uv && name==='cx_ground' && DATA.cxtex){
+      // SF56: Chicago ground map, top view (u: west -> east, v: north -> south)
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      geo.computeVertexNormals();
+      const tex = new THREE.TextureLoader().load(DATA.cxtex); tex.flipY = false; tex.anisotropy = 8;
+      mat = new THREE.MeshLambertMaterial({map: tex, side: THREE.DoubleSide});
+    } else if(d.uv && (name==='sb_homeaway' || name==='sb_clock') && DATA.sbha){
+      // SF61: scoreboard panels (stand-in painting; in the game Metro's own panels with the live digits)
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      const tex = new THREE.TextureLoader().load(name==='sb_homeaway' ? DATA.sbha : DATA.sbclk); tex.flipY = false;
+      mat = new THREE.MeshBasicMaterial({map: tex, side: THREE.DoubleSide});
+    } else if(d.uv && name==='roof_tile' && DATA.rooftex){
+      // SF72: terracotta barrel tiles (roof_texture.py), 2.4 m repeat, plus the ridge cap
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      geo.computeVertexNormals();
+      const tex = new THREE.TextureLoader().load(DATA.rooftex); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.flipY = false; tex.anisotropy = 8;
+      mat = new THREE.MeshLambertMaterial({map: tex, side: THREE.DoubleSide});
+    } else if(d.uv && name==='adboard' && DATA.adtex){
+      // SF71: 1990s ad panels (ad_texture.py), one panel per board facet as in the game
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      const tex = new THREE.TextureLoader().load(DATA.adtex); tex.flipY = false; tex.anisotropy = 8;
+      mat = new THREE.MeshBasicMaterial({map: tex, side: THREE.DoubleSide});
+    } else if(d.uv && name==='cx_band' && DATA.cxband){
+      // SF57: distant skyline / lake horizon band (u = bearing from north, clockwise), sky cut out
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      const tex = new THREE.TextureLoader().load(DATA.cxband); tex.flipY = false;
+      mat = new THREE.MeshBasicMaterial({map: tex, alphaTest: 0.5, side: THREE.DoubleSide, fog: false});
+    } else if(d.uv && name==='tower_lamps' && DATA.lamptex){
+      // SF48: round floodlights, cut out between the lamps (tower_lamp_texture.py)
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      const tex = new THREE.TextureLoader().load(DATA.lamptex); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.flipY = false;
+      mat = new THREE.MeshBasicMaterial({map: tex, alphaTest: 0.5, side: THREE.DoubleSide}); lampMats.push(mat);
+    } else if(d.uv && (name==='lux_glass' || name==='lux_room') && DATA.luxroom){
+      // SF65: skyboxes -- see-through glass (stand-in painting; the game uses Metro's own glass) over painted rooms
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      geo.computeVertexNormals();
+      const tex = new THREE.TextureLoader().load(name==='lux_glass' ? DATA.luxglass : DATA.luxroom);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8; tex.flipY = false;
+      mat = name==='lux_glass' ? new THREE.MeshBasicMaterial({map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide})
+                               : new THREE.MeshBasicMaterial({map: tex, side: THREE.DoubleSide});
+    } else if(d.uv && (name==='limestone' || name==='col_shaft' || name==='frieze') && DATA.lsash){
+      // SF63: colonnade limestone -- ashlar (world UVs, 4 m tiles), fluted shafts, triglyph frieze (our paintings)
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      geo.computeVertexNormals();
+      const tex = new THREE.TextureLoader().load(name==='limestone' ? DATA.lsash : name==='col_shaft' ? DATA.lsflute : DATA.lsfrieze);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 8; tex.flipY = false;
+      mat = new THREE.MeshLambertMaterial({map: tex, side: THREE.DoubleSide});
+    } else if(d.uv && name==='wall' && DATA.padtex){
+      // SF46: padded field wall, 2 pads per texture repeat, painted by pad_texture.py
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      geo.computeVertexNormals();
+      const tex = new THREE.TextureLoader().load(DATA.padtex); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 4; tex.flipY = false;   // game UVs: v 0 = top of the image
+      mat = new THREE.MeshLambertMaterial({map: tex, side: THREE.DoubleSide});
+    } else if(d.uv && d.g==='seats'){
+      // SF44: one seat per texture repeat (50 cm): back in the top half, cushion in the bottom half, gaps between
+      // seats cut out -- the same layout as the game's seat texture, drawn here by the viewer itself
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      geo.computeVertexNormals();
+      const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d');
+      const rr = (x,y,w,h,r) => { g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); g.fill(); };
+      g.fillStyle = d.c; rr(5,2,54,29,9); rr(4,34,56,27,7);
+      g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(5,26,54,5); g.fillRect(4,34,56,4);
+      g.fillStyle = 'rgba(255,255,255,0.12)'; rr(10,5,44,8,4);
+      const tex = new THREE.CanvasTexture(c); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 4; tex.flipY = false;
+      mat = new THREE.MeshLambertMaterial({map: tex, alphaTest: 0.5, side: THREE.DoubleSide});
+    } else if(d.uv){
+      // striped concrete slope: one light band and one shadow line per seat row (4 rows per texture repeat)
+      geo.setAttribute('uv', new THREE.BufferAttribute(b64(d.uv, Float32Array), 2));
+      geo.computeVertexNormals();
+      const c = document.createElement('canvas'); c.width = 8; c.height = 64; const g = c.getContext('2d');
+      g.fillStyle = d.c; g.fillRect(0,0,8,64);
+      for(let r=0;r<4;r++){ g.fillStyle='rgba(0,0,0,0.28)'; g.fillRect(0, r*16+12, 8, 4); g.fillStyle='rgba(255,255,255,0.10)'; g.fillRect(0, r*16, 8, 3); }
+      let tex = new THREE.CanvasTexture(c);
+      if(name==='slope' && DATA.steptex){ tex = new THREE.TextureLoader().load(DATA.steptex); tex.anisotropy = 4; tex.flipY = false; }   // SF47: same steps as the game
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = THREE.LinearFilter;
+      mat = new THREE.MeshLambertMaterial({map: tex, side: THREE.DoubleSide});
+    } else if(name==='lamps'){
+      mat = new THREE.MeshBasicMaterial({color: d.c, side: THREE.DoubleSide}); lampMats.push(mat);
+    } else {
+      geo.computeVertexNormals();
+      mat = new THREE.MeshLambertMaterial({color: d.c, side: THREE.DoubleSide});
+    }
+    if(name==='field'){
+      const c = document.createElement('canvas'); c.width=256; c.height=512; const g=c.getContext('2d');
+      g.fillStyle='#3b7d2c'; g.fillRect(0,0,256,512);
+      for(let i=0;i<12;i++){ g.fillStyle = i%2? '#43873200':'rgba(255,255,255,0.04)'; g.fillRect(14, 14+i*40.6, 228, 40.6); }
+      g.strokeStyle='#ffffff'; g.lineWidth=2; g.strokeRect(14,14,228,484);
+      for(let i=0;i<=20;i++){ const y = 14+44.0+i*19.8; g.beginPath(); g.moveTo(14,y); g.lineTo(242,y); g.stroke(); }
+      g.fillStyle='#0f2246'; g.fillRect(16,16,224,42); g.fillRect(16,454,224,42);
+      g.fillStyle='#e8743f'; g.font='bold 30px Arial Narrow, Arial'; g.textAlign='center'; g.fillText('CHICAGO',128,47); g.save(); g.translate(128,475); g.rotate(Math.PI); g.fillText('CHICAGO',0,10); g.restore();
+      const uv = new Float32Array([0,0, 1,0, 1,1, 0,1]); geo.setAttribute('uv', new THREE.BufferAttribute(uv,2));
+      mat = new THREE.MeshLambertMaterial({map: new THREE.CanvasTexture(c), side: THREE.DoubleSide});
+    }
+    const mesh = new THREE.Mesh(geo, mat); scene.add(mesh);
+    (groups[d.g] = groups[d.g] || []).push(mesh);
+    if(DATA.labels[name] && name!=='sb_face' && name!=='vb_face'){
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="sw" style="background:${d.c}"></span><span>${DATA.labels[name]}</span><span class="m">${d.v.toLocaleString()} v</span>`;
+      legend.appendChild(li);
+    }
+  });
+  // outer ground + grid
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000,3000), new THREE.MeshLambertMaterial({color:'#8d9a7c'}));
+  ground.rotation.x = -Math.PI/2; ground.position.y = -0.08; scene.add(ground);
+  (groups.stadiumfield = groups.stadiumfield || []).push(ground);   // SF43: the stadium field is only beyond the wall
+  { const li = document.createElement('li');
+    li.innerHTML = '<span class="sw" style="background:#8d9a7c"></span><span>Stadium field: the ground beyond the wall (outside the game field)</span><span class="m"></span>';
+    legend.appendChild(li); }
+  const grid = new THREE.GridHelper(600, 60, 0x6f7b66, 0x7f8b72); grid.position.y = -0.05; scene.add(grid);
+  groups.stadiumfield.push(grid);   // SF56: the Stadium field button also hides the planning grid
+
+  const dl = document.getElementById('dims');
+  DATA.dims.forEach(([k,v]) => { const dt=document.createElement('dt'); dt.textContent=k; const dd=document.createElement('dd'); dd.textContent=v; dl.append(dt,dd); });
+
+  const CAMS = {
+    south:     {p:[0, 250, -330],  t:[0, 0, 15]},
+    west:      {p:[300, 190, 30], t:[0, 0, -10]},
+    sw:        {p:[170, 120, -200], t:[-10, 0, 0]},
+    stands:    {p:[62, 14, -58],  t:[-60, 26, 6]},
+    colonnade: {p:[20, 30, 10],   t:[-90, 30, 18]},
+    north:     {p:[0, 30, -40],    t:[0, 20, 100]},
+    top:       {p:[0, 520, 0.1],   t:[0, 0, 0]},
+    chicago:   {p:[-160, 330, -820], t:[60, 40, 380]},
+    cxplan:    {p:[0, 2300, 0.1],  t:[0, 0, 0]},
+  };
+  function setCam(k){ const c=CAMS[k]; camera.position.set(...c.p); controls.target.set(...c.t); controls.update();
+    document.querySelectorAll('[data-cam]').forEach(b=>b.setAttribute('aria-pressed', b.dataset.cam===k)); }
+  document.querySelectorAll('[data-cam]').forEach(b=>b.addEventListener('click',()=>setCam(b.dataset.cam)));
+  document.querySelectorAll('[data-layer]').forEach(b=>b.addEventListener('click',()=>{
+    const on = b.getAttribute('aria-pressed')!=='true'; b.setAttribute('aria-pressed', on);
+    (groups[b.dataset.layer]||[]).forEach(m=>m.visible=on); }));
+  const nightBtn = document.getElementById('tog-night');
+  nightBtn.addEventListener('click',()=>{ const on = nightBtn.getAttribute('aria-pressed')!=='true'; nightBtn.setAttribute('aria-pressed', on);
+    scene.background.copy(on?SKY_NIGHT:SKY_DAY); scene.fog.color.copy(on?SKY_NIGHT:SKY_DAY);
+    hemi.intensity = on?0.32:0.75; sun.intensity = on?0.25:0.85; sun.color.set(on?0xffe7b0:0xfff3dd); });
+
+  function resize(){ const w=canvas.clientWidth, h=canvas.clientHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
+  window.addEventListener('resize', resize); resize();
+  setCam('south');
+  document.getElementById('load').remove();
+  (function loop(){ controls.update(); renderer.render(scene,camera); requestAnimationFrame(loop); })();
+  window.__setCam = setCam;
+})();
+</script>

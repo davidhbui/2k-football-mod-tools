@@ -1,0 +1,14 @@
+{
+ "schema": "apf2k8_stadium_scne_replacement/v1",
+ "outer_name_id": "0xbceffd46",
+ "inner_name": "roster",
+ "inner_type": "ROST",
+ "source_part_sha256": "29aa0a80ab419c753853e536d9a355fb98085d807f4ef7af664d341d62aa2b3c",
+ "source_part_length": 2294304,
+ "new_part_file": "cleveland_roster_wm80.rost.bin",
+ "new_part_sha256": "9d50e99648354b6222e4bfbb846e0c8e00088b4a017d99924a2e781537939051",
+ "new_part_length": 2294304,
+ "description": "Stadium table: Landmark Coliseum byte 4 -> 9 (Amity Stadium value) - snow build-up test",
+ "look_for": "Snow game at Landmark: does the field build up snow now?",
+ "extra_parts": []
+}

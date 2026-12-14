@@ -1,0 +1,267 @@
+"""NB45: paint Schutt F7 shell details (panel steps, vent slots) into the helmet normal maps (all 24 stripe styles)
+and the shared helmet_00 occlusion map.  Features are defined in 3D on the F7-warped shell and baked through the
+shell's UVs (draw 1 of helmet_hi)."""
+import sys, struct
+import numpy as np
+sys.path[:0] = ['.', '../tc/apf_stadium_toolchain/tools']
+import apf_scene
+from apf_scne_mesh_writer import expand_strip
+
+def shell(d, draw=1):
+    sc = apf_scene.parse_scene_system_part(d, outer_index=0, inner_index=0, capture_geometry=True)
+    n = [x for x in sc['nodes'] if x['name'] == 'helmet_hi'][0]; m = n['meshes'][0]; st = m['streams'][0]
+    V = m['vertex_count']; S = st['stride']; decl = {x['indexed_semantic']: x for x in n['vertex_declarations']}
+    raw = np.frombuffer(d, np.uint8, V * S, st['start']).reshape(V, S)
+    col = lambda o: np.ascontiguousarray(raw[:, o:o + 8]).view('>i2').astype(float)
+    pd = decl['POSITION0']
+    P = np.array(pd['vector_10'][:3]) + col(pd['byte_offset'])[:, :3] / 32767 * np.array(pd['vector_20'][:3])
+    Nv = col(decl['NORMAL0']['byte_offset']); Tv = col(decl['TANGENT0']['byte_offset'])
+    UV = np.stack([Nv[:, 3], Tv[:, 3]], 1) / 16384
+    idx = struct.unpack_from(f">{n['index_count']}H", d, n['index_offset'])
+    w = struct.unpack_from('>12I', d, n['draw_record_offset'] + draw * 0x30)
+    t = np.array([x for x in expand_strip(list(idx[w[1]:w[1] + w[2]])) if len(set(x)) == 3]).reshape(-1, 3); t = t[(t < V).all(1)]
+    return P, Nv[:, :3] / 32767, Tv[:, :3] / 32767, UV, t
+
+
+def raster_uv(P, N, UV, tris, R=1024):
+    """per texel: 3D position, normal (interpolated), mask."""
+    pos = np.full((R, R, 3), np.nan); nor = np.zeros((R, R, 3))
+    for tri in tris:
+        uv = UV[tri] * R
+        x0, x1 = int(max(0, np.floor(uv[:, 0].min()))), int(min(R - 1, np.ceil(uv[:, 0].max())))
+        y0, y1 = int(max(0, np.floor(uv[:, 1].min()))), int(min(R - 1, np.ceil(uv[:, 1].max())))
+        if x1 < x0 or y1 < y0: continue
+        A = np.array([[uv[1, 0] - uv[0, 0], uv[2, 0] - uv[0, 0]], [uv[1, 1] - uv[0, 1], uv[2, 1] - uv[0, 1]]])
+        if abs(np.linalg.det(A)) < 1e-9: continue
+        yy, xx = np.mgrid[y0:y1 + 1, x0:x1 + 1]
+        b = np.linalg.inv(A) @ np.stack([xx.ravel() + 0.5 - uv[0, 0], yy.ravel() + 0.5 - uv[0, 1]])
+        l1, l2 = b; l0 = 1 - l1 - l2; ins = (l0 >= -0.02) & (l1 >= -0.02) & (l2 >= -0.02)
+        px, py = xx.ravel()[ins], yy.ravel()[ins]
+        L = np.stack([l0[ins], l1[ins], l2[ins]], 1)
+        pos[py, px] = L @ P[tri]; nor[py, px] = L @ N[tri]
+    return pos, nor
+
+
+def sm(t):
+    t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
+
+
+def seg_dist(p, a, b):
+    a = np.asarray(a, float); b = np.asarray(b, float); ab = b - a
+    t = np.clip(((p - a) @ ab) / (ab @ ab), 0, 1)
+    return np.linalg.norm(p - (a + t[:, None] * ab), axis=1)
+
+
+def poly_dist(p, pts):
+    return np.min([seg_dist(p, pts[i], pts[i + 1]) for i in range(len(pts) - 1)], axis=0)
+
+
+# side profile (z, y), front = +z; mirrored on both sides
+CHEVRON = [(15.5, 8.6), (4.0, 10.6), (-5.0, 9.6), (-11.0, 3.6), (-15.0, 1.4)]
+SIDE_SLOTS = [((6.0, 13.2), (-1.0, 14.8), 0.55), ((-6.5, 11.8), (-11.0, 8.6), 0.55), ((3.4, 4.6), (2.8, 1.2), 0.45)]
+# top view (x, z)
+TOP_SLOTS = [((4.8, 9.0), (5.4, 1.5), 0.5), ((-4.8, 9.0), (-5.4, 1.5), 0.5)]
+GROOVE_D, GROOVE_W, STEP_H, SLOT_D = 0.10, 0.22, 0.12, 0.35
+
+
+def features(pos, nor):
+    """height (cm) and occlusion factor per texel."""
+    ok = ~np.isnan(pos[..., 0]); p = pos[ok]
+    x, y, z = p.T; ax = np.abs(x)
+    h = np.zeros(len(p)); occ = np.ones(len(p))
+    ws = sm((ax - 5.5) / 2.0) * sm((y + 6.0) / 2.0)          # sides (not the crown, not under the chin)
+    zy = np.stack([z, y], 1)
+    # chevron: groove + raised lower panel
+    dch = poly_dist(zy, CHEVRON)
+    yline = np.interp(-z, [-c[0] for c in CHEVRON], [c[1] for c in CHEVRON])
+    below = sm((yline - y) / 0.25)
+    h += ws * (STEP_H * below - GROOVE_D * np.exp(-(dch / GROOVE_W) ** 2))
+    occ *= 1 - ws * 0.22 * np.exp(-(dch / (GROOVE_W * 1.5)) ** 2)
+    for a, b, r in SIDE_SLOTS:
+        dd = seg_dist(zy, a, b); inside = sm((r - dd) / 0.18)
+        h -= ws * SLOT_D * inside; occ *= 1 - ws * 0.7 * inside
+    wt = sm((y - 13.0) / 2.0)
+    xz = np.stack([x, z], 1)
+    # crown centre panel outline: |x| = 3.6 back of z 8, closing to a point at z 13.5
+    half = np.where(z < 8.0, 3.6, 3.6 * np.clip((13.5 - z) / 5.5, 0, 1))
+    dpan = np.abs(ax - half); dpan = np.where(z < 13.5, dpan, np.hypot(ax, z - 13.5))
+    h += wt * (0.08 * sm((half - ax) / 0.25) - GROOVE_D * np.exp(-(dpan / GROOVE_W) ** 2))
+    occ *= 1 - wt * 0.2 * np.exp(-(dpan / (GROOVE_W * 1.5)) ** 2)
+    for a, b, r in TOP_SLOTS:
+        dd = seg_dist(xz, a, b); inside = sm((r - dd) / 0.18)
+        h -= wt * SLOT_D * inside; occ *= 1 - wt * 0.7 * inside
+    H = np.zeros(pos.shape[:2]); O = np.ones(pos.shape[:2]); H[ok] = h; O[ok] = occ
+    return H, O, ok
+
+
+def slopes(H, pos, ok):
+    """tangent-space slopes: t = +u, b = N x T = -v."""
+    def d(a, axis):
+        return np.roll(a, -1, axis) - np.roll(a, 1, axis)
+    du = np.linalg.norm(np.nan_to_num(d(pos, 1)), axis=-1); dv = np.linalg.norm(np.nan_to_num(d(pos, 0)), axis=-1)
+    good = ok & np.roll(ok, 1, 1) & np.roll(ok, -1, 1) & np.roll(ok, 1, 0) & np.roll(ok, -1, 0) & (du > 1e-4) & (dv > 1e-4)
+    st = np.where(good, d(H, 1) / np.maximum(du, 1e-4), 0); sb = np.where(good, -d(H, 0) / np.maximum(dv, 1e-4), 0)
+    return np.clip(st, -1.5, 1.5), np.clip(sb, -1.5, 1.5)
+
+
+def apply_normal(img, st, sb, gain=1.0, flat=None):
+    a = np.asarray(img.convert('RGBA')).astype(np.float32)
+    R = a.shape[0]
+    if flat is not None:          # NB51: stock relief (centre stripe, old rim flare) removed on the shell
+        import cv2
+        fm = cv2.resize(flat.astype(np.uint8), a.shape[1::-1], interpolation=cv2.INTER_NEAREST) > 0
+        a[..., 0] = np.where(fm, 127.5, a[..., 0]); a[..., 1] = np.where(fm, 127.5, a[..., 1])
+    if st.shape[0] != R:
+        import cv2
+        st = cv2.resize(st.astype(np.float32), a.shape[1::-1]); sb = cv2.resize(sb.astype(np.float32), a.shape[1::-1])
+    nx = a[..., 0] / 127.5 - 1; ny = a[..., 1] / 127.5 - 1
+    nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0.05, 1))
+    vx = nx / nz - gain * st; vy = ny / nz - gain * sb
+    L = np.sqrt(vx * vx + vy * vy + 1)
+    a[..., 0] = np.clip((vx / L + 1) * 127.5, 0, 255); a[..., 1] = np.clip((vy / L + 1) * 127.5, 0, 255)
+    from PIL import Image
+    return Image.fromarray(a.astype(np.uint8), 'RGBA')
+
+
+# NB46: features traced on the F7 Pro photo (2d25bb06...png, front = left), mapped with helmet_fit.photo_to_helmet
+PH_PANEL = [(150, 423), (353, 423), (560, 352), (750, 298), (900, 262), (945, 252)]     # side panel upper step
+PH_BAND = [(150, 360), (330, 360), (470, 318)]                                          # brow band step
+PH_SLOTS = [((447, 387), (617, 273), 9), ((300, 240), (393, 180), 8), ((807, 463), (900, 380), 8),
+            ((720, 557), (730, 655), 9)]
+PH_TOPSLOT = [((533, 127), (700, 133), 8)]
+PH_OPEN = [(660, 613), (533, 733), (567, 757), (597, 757), (660, 700), (670, 613)]
+
+
+def features_photo(pos, nor, tf):
+    ok = ~np.isnan(pos[..., 0]); p = pos[ok]; x, y, z = p.T; ax = np.abs(x)
+    h = np.zeros(len(p)); occ = np.ones(len(p))
+    side = np.clip((ax - 4.0) / 2.5, 0, 1); side = side * side * (3 - 2 * side)
+    zy = np.stack([z, y], 1)
+    def poly(pts):
+        Z, Y = tf([a for a, b in pts], [b for a, b in pts]); return list(zip(Z, Y))
+    def step(pts, hgt):
+        P_ = poly(pts); dd = poly_dist(zy, P_)
+        yl = np.interp(-z, [-a for a, b in P_], [b for a, b in P_])
+        return hgt * sm((yl - y) / 0.25), dd
+    for pts, hg in ((PH_PANEL, STEP_H), (PH_BAND, STEP_H * 0.8)):
+        st_, dd = step(pts, hg)
+        h += side * (st_ - GROOVE_D * np.exp(-(dd / GROOVE_W) ** 2)); occ *= 1 - side * 0.22 * np.exp(-(dd / (GROOVE_W * 1.5)) ** 2)
+    s_cm = tf([0, 1], [0, 0]); px_cm = abs(s_cm[0][1] - s_cm[0][0])
+    for (a, b, r) in PH_SLOTS:
+        A_ = poly([a, b]); dd = seg_dist(zy, A_[0], A_[1]); rr = r * px_cm
+        inside = sm((rr - dd) / 0.15); h -= side * SLOT_D * inside; occ *= 1 - side * 0.75 * inside
+    from matplotlib.path import Path as MP
+    O_ = poly(PH_OPEN); inside = MP(O_).contains_points(zy).astype(float)
+    import scipy.ndimage as nd
+    h -= side * SLOT_D * inside; occ *= 1 - side * 0.8 * inside
+    top = np.clip((y - 12.0) / 2.0, 0, 1)
+    for (a, b, r) in PH_TOPSLOT:
+        A_ = poly([a, b]); zz = np.stack([z, y], 1)
+        # crown slot: in profile it sits on the centre line -> use (z) span and |x| < 1.2
+        za, zb = sorted([A_[0][0], A_[1][0]])
+        inside = sm((1.1 - ax) / 0.3) * sm((z - za) / 0.3) * sm((zb - z) / 0.3) * top
+        h -= SLOT_D * inside; occ *= 1 - 0.75 * inside
+    H = np.zeros(pos.shape[:2]); O = np.ones(pos.shape[:2]); H[ok] = h; O[ok] = occ
+    return H, O, ok
+
+
+# NB50: features traced on the flat Patriots F7 illustration (1dd0c31e...png, 800 px, front = right), mapped with
+# helmet_fit.ill_to_helmet (the same transform as the fitted silhouette).  (px, py) polylines / polygons.
+IL_SLITS = [  # (polyline, half-width cm, |x| threshold)
+    ([(335, 64), (380, 64), (425, 68)], 0.22, 2.0),          # crown slit
+    ([(487, 213), (520, 219), (548, 224)], 0.13, 4.0),       # front slot, thin lead-in
+    ([(548, 222), (578, 209)], 0.36, 4.0),                   # front slot, open end
+    ([(46, 290), (80, 314)], 0.24, 4.0),                     # rear slit
+]
+IL_VENT = [(258, 427), (276, 412), (398, 457), (393, 467), (330, 483)]   # big side vent (black)
+IL_GROOVES = [
+    [(510, 72), (532, 86), (565, 108), (600, 132), (626, 166), (645, 198)],   # front panel line
+    [(28, 245), (100, 271), (190, 322), (272, 372)],                         # long diagonal crease from the back
+    [(50, 440), (125, 470), (215, 520)],                                     # lower crease above the rear bumper
+]
+IL_GROOVE_D, IL_GROOVE_W, IL_SLOT_D = 0.12, 0.20, 0.35
+
+
+def features_ill(pos, nor, tf):
+    ok = ~np.isnan(pos[..., 0]); p = pos[ok]; x, y, z = p.T; ax = np.abs(x)
+    h = np.zeros(len(p)); occ = np.ones(len(p))
+    zy = np.stack([z, y], 1)
+    def poly(pts):
+        Z, Y = tf([a for a, b in pts], [b for a, b in pts]); return list(zip(Z, Y))
+    def side(th):
+        return sm((ax - th) / 2.0)
+    for pts in IL_GROOVES:
+        dd = poly_dist(zy, poly(pts)); g = np.exp(-(dd / IL_GROOVE_W) ** 2) * side(4.0)
+        h -= IL_GROOVE_D * g; occ *= 1 - 0.30 * g
+    for pts, r, th in IL_SLITS:
+        dd = poly_dist(zy, poly(pts)); inside = sm((r - dd) / 0.12) * side(th)
+        h -= IL_SLOT_D * inside; occ *= 1 - 0.85 * inside
+    from matplotlib.path import Path as MP
+    V = poly(IL_VENT); mp = MP(V)
+    ins = mp.contains_points(zy).astype(float)
+    dd = poly_dist(zy, V + [V[0]]); soft = np.where(ins > 0, sm(dd / 0.12), 0)
+    inside = soft * side(4.0)
+    h -= IL_SLOT_D * inside; occ *= 1 - 0.85 * inside
+    H = np.zeros(pos.shape[:2]); O = np.ones(pos.shape[:2]); H[ok] = h; O[ok] = occ
+    return H, O, ok
+
+
+# NB54 (user, GS132: add the front-top detail, back ledge more pronounced, side texture not like the real thing --
+# the slot rims were cut so steeply in the normal map that they lit up as white streaks).  Slots are now dark
+# (occlusion) with only a shallow bevel; grooves softer; the rear crease is a real step (geometry in helmet_fit +
+# a crisp edge here); new front-centre slot above the brow and two long slots along the crown.
+V2_SLOT_D, V2_SLOT_SOFT = 0.07, 0.10
+V2_GROOVE_D, V2_GROOVE_W = 0.07, 0.28
+V2_LEDGE_STEP, V2_LEDGE_SOFT = 0.18, 0.18
+FRONT_SLOT = dict(y=12.9, half_x=2.4, half_h=0.22, zmin=7.0)            # front-centre slot above the brow bumper
+TOP_SLOTS = dict(x=3.3, z0=-1.5, z1=7.5, half_w=0.26, ymin=14.0)      # two long crown slots either side of centre
+TOP_PANEL = dict(half_x=2.9, z0=-6.0, z1=9.5, h=0.08)                 # raised centre strip between them
+
+
+def features_v2(pos, nor, tf, ledge_px=None):
+    ok = ~np.isnan(pos[..., 0]); p = pos[ok]; x, y, z = p.T; ax = np.abs(x)
+    h = np.zeros(len(p)); occ = np.ones(len(p))
+    zy = np.stack([z, y], 1)
+    def poly(pts):
+        Z, Y = tf([a for a, b in pts], [b for a, b in pts]); return list(zip(Z, Y))
+    def side(th):
+        return sm((ax - th) / 2.0)
+    # grooves: front panel line and the lower crease (the rear crease becomes the ledge step below)
+    for pts in (IL_GROOVES[0], IL_GROOVES[2]):
+        dd = poly_dist(zy, poly(pts)); g = np.exp(-(dd / V2_GROOVE_W) ** 2) * side(4.0)
+        h -= V2_GROOVE_D * g; occ *= 1 - 0.18 * g
+    # rear ledge: crisp step along the crease, lower side down
+    if ledge_px is not None:
+        L = poly(ledge_px); Lz = np.array([a for a, b in L]); Ly = np.array([b for a, b in L]); o = np.argsort(Lz); Lz, Ly = Lz[o], Ly[o]
+        slope = (Ly[1] - Ly[0]) / (Lz[1] - Lz[0])
+        yl = np.where(z < Lz[0], Ly[0] + slope * (z - Lz[0]), np.interp(z, Lz, Ly))
+        wz = sm((Lz[-1] + 1.0 - z) / 2.0)                     # fades out just past the front end of the crease
+        below = sm((yl - y) / V2_LEDGE_SOFT + 0.5)
+        h -= V2_LEDGE_STEP * below * wz
+        edge = np.exp(-((yl - y) / 0.35) ** 2) * wz
+        occ *= 1 - 0.25 * edge * (yl > y - 0.2)
+    # slots from the illustration (dark, shallow)
+    for pts, r, th in IL_SLITS:
+        dd = poly_dist(zy, poly(pts)); inside = sm((r - dd) / V2_SLOT_SOFT) * side(th)
+        h -= V2_SLOT_D * inside; occ *= 1 - 0.85 * inside
+    from matplotlib.path import Path as MP
+    V = poly(IL_VENT); ins = MP(V).contains_points(zy).astype(float)
+    dd = poly_dist(zy, V + [V[0]]); inside = np.where(ins > 0, sm(dd / V2_SLOT_SOFT), 0) * side(4.0)
+    h -= V2_SLOT_D * inside; occ *= 1 - 0.85 * inside
+    # front-centre slot (front view: x, y), front-facing surface only
+    fs = FRONT_SLOT
+    dx = np.maximum(ax - fs['half_x'], 0); dy = np.abs(y - fs['y'])
+    dd = np.hypot(dx, np.maximum(dy - fs['half_h'], 0))
+    inside = sm((0.12 - dd) / 0.12 + 0.5) * sm((z - fs['zmin']) / 1.5)
+    h -= V2_SLOT_D * inside; occ *= 1 - 0.85 * inside
+    # crown: raised centre strip + two long slots (top view: x, z)
+    ts, tp = TOP_SLOTS, TOP_PANEL
+    top = sm((y - ts['ymin']) / 1.5)
+    strip = sm((tp['half_x'] - ax) / 0.2 + 0.5) * sm((z - tp['z0']) / 1.0) * sm((tp['z1'] - z) / 1.0)
+    h += tp['h'] * strip * top
+    dzs = np.maximum(np.maximum(ts['z0'] - z, z - ts['z1']), 0)
+    dd = np.hypot(np.abs(ax - ts['x']), dzs)
+    inside = sm((ts['half_w'] - dd) / 0.1 + 0.5) * top
+    h -= V2_SLOT_D * inside; occ *= 1 - 0.85 * inside
+    H = np.zeros(pos.shape[:2]); O = np.ones(pos.shape[:2]); H[ok] = h; O[ok] = occ
+    return H, O, ok

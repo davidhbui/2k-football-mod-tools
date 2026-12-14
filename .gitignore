@@ -103,3 +103,24 @@ docs/mycareer_art/previews/preview_*_mycareer_apartment.png
 # An agent's closing chat message. AGENTS.md keeps agent handoffs and
 # transcripts out of the repository.
 ASTRA_LAST_MESSAGE.md
+
+# --- apf_stadium_toolchain_v2: code only (game-derived art, builds, models and rosters stay local) ---
+apf_stadium_toolchain_v2.zip
+apf_stadium_toolchain_v2/gillette/out/
+apf_stadium_toolchain_v2/gillette/data/
+apf_stadium_toolchain_v2/gillette/checks/
+apf_stadium_toolchain_v2/**/*.png
+apf_stadium_toolchain_v2/**/*.jpg
+apf_stadium_toolchain_v2/**/*.webp
+apf_stadium_toolchain_v2/**/*.npy
+apf_stadium_toolchain_v2/**/*.npz
+apf_stadium_toolchain_v2/**/*.bin
+apf_stadium_toolchain_v2/**/*.tar
+apf_stadium_toolchain_v2/**/*.fbx
+apf_stadium_toolchain_v2/**/*.gltf
+apf_stadium_toolchain_v2/**/*.ttf
+apf_stadium_toolchain_v2/**/*.ROS
+tools/score_buga_current.png
+__pycache__/
+*.pyc
+.DS_Store

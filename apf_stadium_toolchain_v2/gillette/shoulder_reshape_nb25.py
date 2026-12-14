@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""NB16: modern, straight-across shoulder pads for the player models (global.iff 'player' / 'player_lo').
+
+Instead of adding bumps / drops, the stock top-of-shoulder line is MEASURED from the model's own torso (back and
+front separately) and every column of the upper body is remapped so that line becomes the target: flat at H from
+the neck out to the shoulder edge, then the stock fall-off over the arm.  Every vertex in a column (jersey, pads,
+sleeve tops, collar, number plate...) uses the same mapping, so the layers keep their order (no poke-through).
+The collar ring drops rigidly with the back; the back-of-neck skin piece (and the low model's built-in head neck)
+stretch down from a fixed top so the neck stays attached.  Shoulders are also pulled in (SLIM)."""
+from __future__ import annotations
+import struct
+import numpy as np
+import apf_scene  # noqa
+
+H_BACK = 52.5        # NB18 (GS85A strength)
+# was H_BACK = 55.0        # target height of the back / shoulder line (stock: collar 59, pad caps ~57)
+H_FRONT = 53.0
+Y0 = 38.0            # below this nothing moves vertically
+NECK_TOP = 65.5      # neck pieces above this stay put (head attachment)
+SLIM = 0.13
+HEAD_DROP = 5.0      # NB22: back to 5 -- the head's neck sits deeper in the collar (front-side gap)
+_HEAD_DROP_NB20 = 4.0      # NB20: head bone lowered (5 in NB19; collar now drops less)
+COLLAR_LIFT = 1.5    # NB20 (user): collar area this much above the shoulder line so it reads straight across
+FRONT_RAISE = 2.0    # NB20: front jersey beside the collar (outside the V) may rise up to this much
+CAP_TILT = 4.0       # NB24 (user: droop the ends a bit more -- was 2.5)
+_CAP_TILT_NB22 = 2.5       # NB22 (user: ends still flare up in game -- arms-down pose lifts the pad caps): bind-pose
+                     # line tilts down this much from |x| 12 to the shoulder edge so it reads level in game
+COLLAR_TIGHTEN = 3.0 # NB22 (user: neck gap): collar opening pulled in at the front sides (40-60 deg from the chest)
+SLEEVE = True        # NB24: neck card -> inner sleeve (see reshape)
+SLEEVE_SPAN = 125.0  # deg from the back, each side
+SLEEVE_ZC = -2.3     # neck centre z (reference head, bone lowered 5)
+SLEEVE_R = [(0, 8.4), (40, 7.4), (60, 7.0), (80, 6.2), (100, 5.5), (130, 5.6)]   # neck radius - ~1.2
+SLEEVE_X = [None]
+STUB_TUCK = 3.0      # NB20: back-of-neck card moved forward inside the head's neck (was a flat panel)
+NECK_KEEP = None     # NB19: collar drops with the pads again (the head comes down instead)
+# NB18 NECK_KEEP = 1.0      # NB18 (user: giraffe neck): collar / neck area only lowered this much; shoulders take the full drop
+NECK_X0, NECK_X1 = 9.0, 14.0   # |x| over which the neck allowance blends into the shoulder line
+
+
+def _mesh(d):
+    sc = apf_scene.parse_scene_system_part(d, outer_index=0, inner_index=0)
+    n = [x for x in sc['nodes'] if x['meshes']][0]; m = n['meshes'][0]; s0 = m['streams'][0]
+    C = np.array(m['position']['center']); S = np.array(m['position']['scale'])
+    P = np.frombuffer(d, '>i2', m['vertex_count'] * 4, s0['start']).reshape(-1, 4)[:, :3] / 32767 * S + C
+    dr = [struct.unpack_from('>12I', d, n['draw_record_offset'] + k * 0x30) for k in range(n['draw_record_count'])]
+    idx = struct.unpack_from(f">{n['index_count']}H", d, n['index_offset'])
+    return n, m, s0, C, S, P, dr, idx
+
+
+def _roles(P, dr):
+    """torso / collar / neck-skin / head draws, by shape (hi and lo models order them differently)."""
+    r = {}
+    for k, w in enumerate(dr[:8]):
+        Q = P[w[5]:w[5] + w[6]]
+        if len(Q) == 0:
+            continue
+        lo, hi = Q.min(0), Q.max(0)
+        if hi[0] > 33 and lo[1] < 5 and 58 < hi[1] < 60.5:
+            r['torso'] = k
+        elif hi[1] > 70:
+            r['head'] = k                                   # low model only
+        elif 62 < hi[1] < 64 and hi[0] > 9.5 and lo[1] > 45:
+            r['collar'] = k
+        elif w[6] < 60 and lo[1] > 54 and hi[1] > 65 and hi[2] < 0:
+            r['stub'] = k
+        elif 'vskin' not in r and w[6] < 40 and lo[1] > 45 and hi[1] < 58.5 and hi[2] > 5:
+            r['vskin'] = k                                  # NB22: front V of skin under the collar
+    return r
+
+
+def _profiles(P, dr, idx, torso):
+    from apf_scne_mesh_writer import expand_strip
+    w = dr[torso]
+    t = np.array([x for x in expand_strip(list(idx[w[1]:w[1] + w[2]])) if len(set(x)) == 3]).reshape(-1, 3)
+    t = t[(t < len(P)).all(1)]
+    A, B, Cc = P[t[:, 0]], P[t[:, 1]], P[t[:, 2]]
+    pts = []
+    for a in np.linspace(0, 1, 9):
+        for b in np.linspace(0, 1 - a, max(2, int(9 * (1 - a)))):
+            pts.append(A + (B - A) * a + (Cc - A) * b)
+    Q = np.concatenate(pts)
+    xs = np.arange(0, 40.01, 0.5)
+    prof = {}
+    for side, sel in (('b', Q[:, 2] < -1.0), ('f', Q[:, 2] > 1.0)):
+        R = Q[sel]; ax = np.abs(R[:, 0]); y = np.full(len(xs), np.nan)
+        for i, x in enumerate(xs):
+            s = np.abs(ax - x) < 0.6
+            if s.any():
+                y[i] = R[s, 1].max()
+        ok = ~np.isnan(y); y = np.interp(xs, xs[ok], y[ok])
+        y = np.convolve(np.pad(y, 2, mode='edge'), np.ones(5) / 5, mode='valid')
+        prof[side] = y
+    return xs, prof
+
+
+def _target(xs, T0, H, keep=None):
+    """flat at H out to the shoulder edge, then the stock fall-off, joined with a rounded corner."""
+    edge = xs[np.nonzero((T0 >= H - 0.5) & (xs <= 32))[0].max()] if np.any((T0 >= H - 0.5) & (xs <= 32)) else 26.0
+    Tt = np.where(xs <= edge, H, np.minimum(T0, H))
+    Tt = np.convolve(np.pad(Tt, 4, mode='edge'), np.ones(9) / 9, mode='valid')      # round the corner (~4 units)
+    Tt[xs <= edge - 4] = H
+    if keep is not None:                                   # NB18: neck area stays near stock (no long neck)
+        b = np.clip((xs - NECK_X0) / (NECK_X1 - NECK_X0), 0, 1); b = b * b * (3 - 2 * b)
+        Tt = (T0 - keep) * (1 - b) + Tt * b
+    return np.minimum(Tt, T0), edge                       # only ever lowers (keeps the front V-neck)
+
+
+ARM_GATE = True      # NB25: arm-skinned vertices are not reshaped
+ARM_CLEAR = 0.6      # NB25: jersey kept this far outside the arm surface (bind pose)
+
+
+def arm_fraction(d, P, dr):
+    """Per vertex: share of skin weight on bones used only by the arm draws (not by the torso draw)."""
+    n, m = _mesh(d)[:2]
+    V = m['vertex_count']; B = np.frombuffer(d, np.uint8, V * 24, m['streams'][1]['start']).reshape(-1, 24)[:, 16:24]
+    w = dr[_roles(P, dr)['torso']]
+    tb = set(int(B[i, j]) for i in range(w[5], w[5] + w[6]) for j in range(4) if B[i, 4 + j] > 0)
+    arms = [k for k, w_ in enumerate(dr) if w_[6] and np.abs(P[w_[5]:w_[5] + w_[6], 0]).max() > 60 and P[w_[5]:w_[5] + w_[6], 1].min() > 0]
+    ab = list(set(int(B[i, j]) for k in arms for i in range(dr[k][5], dr[k][5] + dr[k][6]) for j in range(4) if B[i, 4 + j] > 0) - tb)
+    f = np.zeros(V)
+    for j in range(4):
+        f += np.isin(B[:, j], ab) * B[:, 4 + j] / 255.0
+    return np.clip(f, 0, 1)
+
+
+RESHAPE_SLIM = 0.13
+
+
+def reshape(d, out, h_back=54.0, h_front=54.5, slim=RESHAPE_SLIM, report=None):
+    n, m, s0, C, S, P, dr, idx = _mesh(d)
+    roles = _roles(P, dr)
+    xs, T0 = _profiles(P, dr, idx, roles['torso'])
+    Tb, eb = _target(xs, T0['b'], h_back, NECK_KEEP)
+    Tf, ef = _target(xs, T0['f'], h_front, NECK_KEEP)
+    lift = COLLAR_LIFT * np.clip((14.0 - xs) / 5.0, 0, 1)            # full inside |x| 9, gone by 14
+    Tb = np.minimum(Tb + lift, T0['b'])
+    flatf = np.where(xs <= ef - 4, h_front, Tf)                       # NB20: front may rise toward the line beside the V
+    rise = np.clip(flatf + lift - T0['f'], 0, FRONT_RAISE) * np.clip((xs - 5.0) / 3.0, 0, 1)
+    Tf = np.maximum(Tf, T0['f'] + rise)
+    tilt = CAP_TILT * np.clip((xs - 12.0) / 16.0, 0, 1)
+    Tb = Tb - tilt; Tf = Tf - tilt
+    owner = np.full(len(P), -1)
+    for k, w in enumerate(dr):
+        owner[w[5]:w[5] + w[6]] = k
+    x, y, z = P[:, 0], P[:, 1], P[:, 2]
+    ax = np.abs(x)
+    wb = np.clip((1.5 - z) / 3.0, 0, 1)
+    T0v = wb * np.interp(ax, xs, T0['b']) + (1 - wb) * np.interp(ax, xs, T0['f'])
+    Ttv = wb * np.interp(ax, xs, Tb) + (1 - wb) * np.interp(ax, xs, Tf)
+    shift = Ttv - T0v
+    f = (Ttv - Y0) / np.maximum(T0v - Y0, 1e-3)
+    ny = np.where(y > Y0, Y0 + (y - Y0) * f, y)                          # column remap
+    above = y > T0v + 0.3
+    ny = np.where(above, y + shift, ny)                                  # things sitting on the surface ride along
+    coll = owner == roles.get('collar', -9)                             # collar ring: rides rigidly (no fold)
+    ny = np.where(coll, y + shift, ny)
+    # NB19: back-of-neck skin piece: bottom follows the lowered collar, top follows the lowered head bone
+    stub = owner == roles.get('stub', -9)
+    nz = z.copy()
+    ny = np.where(owner == roles.get('head', -9), y, ny)    # lo head: moved by its bone, not by geometry
+    # slim (x), as before: full at y >= 45, none below 30, arms move with the shoulder
+    sy = np.clip((y - 30.0) / 15.0, 0, 1); sy = sy * sy * (3 - 2 * sy)
+    g = np.where(ax <= 34, ax, np.where(ax <= 45, 34.0, 34.0 * np.clip((60 - ax) / 15.0, 0, 1)))
+    nx = x - np.sign(x) * slim * g * sy
+    nx = np.where(owner == roles.get('head', -9), x, nx)
+    # NB22: tighten the collar opening at the front sides (where the lowered head's neck left a gap)
+    nz = nz.copy()
+    coll_like = coll | (owner == roles.get('vskin', -9))
+    if COLLAR_TIGHTEN and coll.any():
+        zc = float(z[coll].mean())
+        r = np.hypot(nx, nz - zc); ang = np.degrees(np.arctan2(np.abs(nx), nz - zc))
+        bins = np.round(ang[coll] / 5).astype(int); rmin = {}
+        for b_, rr in zip(bins, r[coll]):
+            rmin[b_] = min(rmin.get(b_, 1e9), rr)
+        rm = np.array([rmin.get(int(round(a / 5)), 1e9) for a in ang])
+        A = COLLAR_TIGHTEN * np.clip((ang - 32) / 10, 0, 1) * np.clip((72 - ang) / 14, 0, 1)
+        w = np.clip(1 - (r - rm) / 2.5, 0, 1) * coll_like
+        k = np.where(r > 1e-3, (r - A * w) / np.maximum(r, 1e-3), 1.0)
+        nx = nx * k; nz = zc + (nz - zc) * k
+    if stub.any() and SLEEVE:
+        # NB24 (user: flat card visible at the back of the bare neck; see-through gap between neck and collar
+        # when the head turns): the back-of-neck card becomes an inner sleeve, wrapped from the back round to
+        # +-SLEEVE_SPAN deg.  Bottom row: just inside the collar's inner edge, 6.5 below the collar top.  Top row:
+        # 4 above the collar top, inside both the head's neck (reference hi_head, bone lowered 5) and the collar.
+        # Hidden normally; any gap shows skin instead of the field.
+        cm = coll & (ny > ny[coll].max() - 3.0)
+        ctop = float(ny[coll].max())
+        ca = np.degrees(np.arctan2(np.abs(nx[cm]), -(nz[cm] - SLEEVE_ZC))); cr = np.hypot(nx[cm], nz[cm] - SLEEVE_ZC)
+        def rc(t):
+            sel = np.abs(ca - t) < 8
+            return float(cr[sel].min()) if sel.any() else 99.0
+        th = np.arctan2(x[stub], -(z[stub] - SLEEVE_ZC))
+        top = y[stub] > 61.0
+        tmax = np.where(top, np.abs(th[top]).max(), np.abs(th[~top]).max())    # each row spans the full sleeve
+        th2 = np.radians(SLEEVE_SPAN) * th / tmax
+        td = np.degrees(np.abs(th2))
+        rcol = np.array([rc(t) for t in td]) - 0.4
+        rneck = np.interp(td, *zip(*SLEEVE_R))
+        top = y[stub] > 61.0
+        rr = np.where(top, np.minimum(rneck, rcol), np.minimum(rcol, rneck + 2.5))
+        nx[stub] = rr * np.sin(th2); nz[stub] = SLEEVE_ZC - rr * np.cos(th2)
+        ny[stub] = np.where(top, ctop + 4.0, ctop - 6.5)
+    if ARM_GATE:
+        # NB25 (user: pads stick out / arms too far inside): vertices skinned to the arm bones stay where they
+        # are -- moving them in bind pose slides the skin along the arm once the arm hangs down in game
+        af = arm_fraction(d, P, dr)
+        keep = 1.0 - af
+        nx = x + (nx - x) * keep; ny = y + (ny - y) * keep; nz = z + (nz - z) * keep
+        # ... and the jersey must stay outside the (unmoved) arm: per vertex, scale its move back until it is
+        # >= ARM_CLEAR outside the arm surface, then smooth that scale over 3 cm so no creases form
+        from scipy.spatial import cKDTree
+        Nrm = np.frombuffer(d, '>i2', m['vertex_count'] * 12, m['streams'][1]['start']).reshape(-1, 12)[:, :3] / 32767.0
+        A = af > 0.5
+        tree = cKDTree(P[A]); An = Nrm[A]; AP = P[A]
+        mv = (np.abs(nx - x) + np.abs(ny - y) + np.abs(nz - z) > 1e-3) & ~A & (np.abs(x) > 15)
+        ids = np.nonzero(mv)[0]
+        t = np.ones(len(P))
+        D = np.stack([nx - x, ny - y, nz - z], 1)
+        for i in ids:
+            lo_, hi_ = 0.0, 1.0
+            def ok(tt):
+                q = P[i] + D[i] * tt
+                dd, j = tree.query(q, k=4)
+                return all((q - AP[jj]) @ An[jj] >= ARM_CLEAR or dist > 4.0 for dist, jj in zip(dd, j))
+            if ok(1.0):
+                continue
+            for _ in range(8):
+                mid = (lo_ + hi_) / 2
+                lo_, hi_ = (mid, hi_) if ok(mid) else (lo_, mid)
+            t[i] = lo_
+        nb = cKDTree(P)
+        ts = t.copy()
+        for i in np.nonzero(t < 1)[0]:
+            for j in nb.query_ball_point(P[i], 3.0):
+                ts[j] = min(ts[j], t[i] + 0.15 * np.linalg.norm(P[j] - P[i]))
+        ts = np.where(A, 1.0, np.clip(ts, 0, 1))
+        nx = x + (nx - x) * ts; ny = y + (ny - y) * ts; nz = z + (nz - z) * ts
+        if report is not None:
+            report['arm_clear_limited'] = int((ts < 0.999).sum())
+    moved = 0
+    for i in np.nonzero((np.abs(nx - x) > 1e-4) | (np.abs(ny - y) > 1e-4) | (np.abs(nz - z) > 1e-4))[0]:
+        q = np.array([nx[i], ny[i], nz[i]])
+        qq = np.clip(np.round((q - C) / S * 32767), -32767, 32767)
+        struct.pack_into('>3h', out, s0['start'] + i * 8, int(qq[0]), int(qq[1]), int(qq[2])); moved += 1
+    if report is not None:
+        report.update(roles=roles, edge_back=float(eb), edge_front=float(ef), moved=moved,
+                      stock_back=[round(float(v), 1) for v in T0['b'][::4]],
+                      target_back=[round(float(v), 1) for v in Tb[::4]])
+    return moved
+
+
+HEAD_DROP_ = 5.0     # (see HEAD_DROP above): lower the head bone (and so the head + helmet of every player) this much
+
+
+def lower_head_bone(d, out, drop=HEAD_DROP):
+    """player_lo hierarchy: 'def_head' local offset (vector_b) y -= drop.  The bind position (vector_a) is kept,
+    so anything skinned / attached to the head bone is drawn `drop` lower (if the game builds bones from the
+    stored local offsets).  Returns the record or None (hi model has no head bone)."""
+    sc = apf_scene.parse_scene_system_part(d, outer_index=0, inner_index=0)
+    h = [x for x in sc['nodes'] if x['meshes']][0].get('hierarchy') or {}
+    for r in h.get('records', []):
+        if r['name'] == 'def_head':
+            o = r['offset']
+            # record layout: find vector_b (4 floats) by value after vector_a
+            vb = struct.pack('>4f', *r['vector_b'])
+            k = bytes(d).find(vb, o, o + 0x30)
+            assert k > 0, 'vector_b not found'
+            y = struct.unpack_from('>f', d, k + 4)[0]
+            struct.pack_into('>f', out, k + 4, y - drop)
+            return (r['name'], round(y, 2), round(y - drop, 2), hex(k))
+    return None

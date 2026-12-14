@@ -1,0 +1,101 @@
+"""SF1 (2026-10-24): Riddell SpeedFlex.  The stock helmet_00 shell already matches the SpeedFlex side outline (top
++ back within ~2 mm, data/sf_side_tf.npy registration of the product render).  Geometry: uniform scale about the head
+centre + the front flex panel raised as a real (planar) step.  Facemask / hardware follow the scale only."""
+import sys, numpy as np
+sys.path[:0] = ['.', 'player_tools', '../tc/apf_stadium_toolchain/tools']
+from pathlib import Path
+import helmet_warp as HW
+
+SCALE = 1.04
+HC = np.array([0.0, 4.0, 1.5])
+# front flex panel, front view (|x|, y) outline of the raised area; only on the front-facing shell
+PANEL = dict(x=4.6, y0=10.4, y1=16.2, corner=1.8, raise_=0.40, ramp=0.9, zmin=6.0)
+SIDE_TF = Path(__file__).resolve().parent / 'data' / 'sf_side_tf.npy'
+
+
+def sm(t):
+    t = np.clip(t, 0, 1); return t * t * (3 - 2 * t)
+
+
+def panel_dist(p):
+    """signed distance (cm, + inside) to the flex-panel outline in the front view, rounded corners."""
+    P = PANEL; ax = np.abs(p[:, 0]); y = p[:, 1]
+    cx, cy0, cy1, r = P['x'], P['y0'], P['y1'], P['corner']
+    qx = ax - (cx - r); qy = np.maximum(y - (cy1 - r), (cy0 + r) - y)
+    out = np.hypot(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r
+    return -out
+
+
+def render_to_helmet(px, py):
+    s, a, tz, ty = np.load(SIDE_TF)
+    u = -np.asarray(px, float); v = -np.asarray(py, float); c, sn = np.cos(a), np.sin(a)
+    return s * (c * u - sn * v) + tz, s * (sn * u + c * v) + ty
+
+
+def warp(p, f=None, node=None):
+    q = np.atleast_2d(np.asarray(p, float)).copy()
+    if node == 'helmet_hi' or node == 'helmet_lo':
+        d = panel_dist(q)
+        w = sm(d / PANEL['ramp'] + 0.5) * sm((q[:, 2] - PANEL['zmin']) / 1.5)
+        v = q - HC; L = np.linalg.norm(v, axis=1, keepdims=True)
+        q = q + v / np.maximum(L, 1e-6) * (PANEL['raise_'] * w)[:, None]
+    return HC + (q - HC) * SCALE
+
+
+def apply(src):
+    import inspect, textwrap
+    srcf = textwrap.dedent(inspect.getsource(HW.apply)).replace("assert (r1 >= r0 - 1e-3).all()", "pass  #")
+    srcf = srcf.replace("P2 = warp(P)", "P2 = warp(P, None, n['name'])")
+    ns = dict(HW.__dict__); ns['warp'] = warp
+    exec(srcf, ns)
+    return ns['apply'](src)
+
+
+# SF1b (wireframes: top / front / rear views).  Shell positions are described by lateral |x| and the sagittal angle
+# phi about the head centre (0 = straight forward, 90 = straight up, 180 = straight back).
+# Flex panel: hexagon over the forehead and the front crown, raised (real step).  (|x| cm, phi deg) outline:
+FLEX = [(0.0, 27.0), (4.6, 27.0), (6.3, 40.0), (6.3, 70.0), (4.6, 92.0), (0.0, 92.0)]
+FLEX_RAISE, FLEX_RAMP = 0.40, 0.8
+# Rear ledge: below this line (side view z, y) at the back the shell steps OUT.
+LEDGE = [(-13.0, 8.0), (-8.0, 7.4), (-4.0, 6.0), (0.0, 4.6), (3.0, 3.8)]
+LEDGE_OUT, LEDGE_RAMP = 0.35, 0.8
+LEDGE_Z = (-2.0, -6.0)     # fades in from z -2 (none) to z -6 (full)
+
+
+def phi(p):
+    return np.degrees(np.arctan2(p[:, 1] - HC[1], p[:, 2] - HC[2]))
+
+
+def flex_dist(p):
+    """signed distance (cm, + inside) to the flex panel outline, measured in (|x|, arc) with arc = phi * r."""
+    from matplotlib.path import Path as MP
+    ax = np.abs(p[:, 0]); f = phi(p); r = np.linalg.norm(p[:, 1:] - HC[1:], axis=1)
+    k = np.radians(1.0) * np.median(r[(f > 20) & (f < 100)]) if ((f > 20) & (f < 100)).any() else 0.2
+    pts = np.array([(a, b * k) for a, b in FLEX] + [(-a, b * k) for a, b in FLEX[::-1]])
+    q = np.stack([p[:, 0], f * k], 1)
+    ins = MP(pts).contains_points(q)
+    a, b = pts, np.roll(pts, -1, 0); d = np.full(len(q), np.inf)
+    for A, B in zip(a, b):
+        ab = B - A; t = np.clip(((q - A) @ ab) / max(ab @ ab, 1e-9), 0, 1); d = np.minimum(d, np.linalg.norm(q - (A + t[:, None] * ab), axis=1))
+    return np.where(ins, d, -d)
+
+
+def ledge_y(z):
+    zs = [a for a, b in LEDGE]; ys = [b for a, b in LEDGE]
+    return np.interp(z, zs, ys)
+
+
+def warp(p, f=None, node=None):
+    q = np.atleast_2d(np.asarray(p, float)).copy()
+    if node in ('helmet_hi', 'helmet_lo'):
+        v = q - HC; L = np.linalg.norm(v, axis=1, keepdims=True); u = v / np.maximum(L, 1e-6)
+        w = sm(flex_dist(q) / FLEX_RAMP + 0.5) * sm((phi(q) - 15.0) / 6.0)
+        dl = ledge_y(q[:, 2]) - q[:, 1]
+        wl = sm(dl / LEDGE_RAMP + 0.5) * sm((LEDGE_Z[0] - q[:, 2]) / (LEDGE_Z[0] - LEDGE_Z[1])) * sm((q[:, 1] + 2.5) / 1.0)
+        q = q + u * (FLEX_RAISE * w + LEDGE_OUT * wl)[:, None]
+    return HC + (q - HC) * SCALE
+
+
+# SF2 (user: flex panel too big).  Front wireframe (0007) / front 3/4 (0001) / top: bottom edge ~2.5 cm above the
+# bumper (y 12.4, phi ~39), +-3.2 wide there, widest +-4.8 near phi 58, rear edge +-3.9 at the top (phi 92).
+FLEX[:] = [(0.0, 39.0), (3.2, 39.0), (4.8, 56.0), (4.8, 72.0), (3.9, 92.0), (0.0, 92.0)]

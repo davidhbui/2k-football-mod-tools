@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root{--bg:#16181c;--panel:#20232a;--fg:#e9eaee;--mute:#9aa0aa;--acc:#e3b341}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){--bg:#eef0f3;--panel:#ffffff;--fg:#1b1d21;--mute:#5d6470;--acc:#9a6b00}}
+:root[data-theme="light"]{--bg:#eef0f3;--panel:#ffffff;--fg:#1b1d21;--mute:#5d6470;--acc:#9a6b00}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,-apple-system,sans-serif}
+#app{display:flex;height:100%}#view{flex:1;min-width:0;position:relative}
+#side{width:280px;background:var(--panel);padding:14px 16px;overflow:auto;box-sizing:border-box}
+h1{font-size:16px;margin:0 0 4px}.mute{color:var(--mute);font-size:12px}
+.seg{display:flex;gap:6px;margin:10px 0}.seg button{flex:1;padding:6px;border:1px solid var(--mute);background:transparent;color:var(--fg);border-radius:6px;cursor:pointer}
+.seg button.on{background:var(--acc);border-color:var(--acc);color:#111}
+label{display:flex;gap:8px;align-items:center;padding:3px 0;cursor:pointer}h2{font-size:13px;margin:14px 0 4px;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+input[type=range]{width:100%}
+@media (max-width:700px){#app{flex-direction:column}#side{width:100%;height:45%}#view{height:55%}}
+</style></head><body><div id="app"><div id="view"></div><div id="side">
+<h1 id="ttl"></h1><div class="mute" id="src"></div>
+<div class="seg"><button id="bh" class="on">Home</button><button id="ba">Away</button></div>
+<div class="seg" id="cmp" style="display:none"><button id="bo">Old</button><button id="bn" class="on">New</button></div>
+<div class="seg" id="views"><button data-v="front">Front</button><button data-v="back">Back</button><button data-v="side">Side</button><button data-v="top">Top</button><button data-v="helmet">Helmet</button></div>
+<h2>Arms down</h2><input type="range" id="down" min="0" max="80" value="0"><div class="mute"><span id="dv">0</span>°</div>
+<h2>Elbow bend</h2><input type="range" id="bend" min="0" max="140" value="0"><div class="mute"><span id="bv">0</span>° (both arms)</div>
+<h2>Parts</h2><div id="parts"></div>
+<p class="mute">Approximate: flat colours, no game shaders; head and helmet not shown yet. Drag to orbit, scroll to zoom.</p>
+</div></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three'; import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const D=__DATA__;
+document.getElementById('ttl').textContent=D.team+' — 3D preview'; document.getElementById('src').textContent='body mesh: '+D.mesh_source;
+const el=document.getElementById('view'); const R=new THREE.WebGLRenderer({antialias:true}); R.setPixelRatio(devicePixelRatio); el.appendChild(R.domElement);
+const scene=new THREE.Scene(); const cam=new THREE.PerspectiveCamera(35,1,1,2000); cam.position.set(60,20,260);
+const ctl=new OrbitControls(cam,R.domElement); ctl.target.set(0,0,0); ctl.update();
+scene.add(new THREE.HemisphereLight(0xffffff,0x444444,1.6)); const dl=new THREE.DirectionalLight(0xffffff,1.6); dl.position.set(80,120,160); scene.add(dl);
+const dl2=new THREE.DirectionalLight(0xffffff,0.6); dl2.position.set(-100,40,-120); scene.add(dl2);
+const P0=new Float32Array(D.pos), N0=new Float32Array(D.nrm);
+const geo=new THREE.BufferGeometry(); geo.setAttribute('position',new THREE.BufferAttribute(P0.slice(),3)); geo.setAttribute('normal',new THREE.BufferAttribute(N0.slice(),3));
+geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(D.uv),2));
+const VIEWS={front:[0,20,260,0,10,0],back:[0,20,-260,0,10,0],side:[260,20,0,0,10,0],top:[0,200,120,0,30,0],helmet:[30,95,45,0,72,0]};
+function view(v){const a=VIEWS[v]; cam.position.set(a[0],a[1],a[2]); ctl.target.set(a[3],a[4],a[5]); ctl.update();}
+document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>view(b.dataset.v)); window.__view=view;
+const loader=new THREE.TextureLoader(); const tex={};
+for(const b of Object.keys(D.tex)){tex[b]={};for(const [k,v] of Object.entries(D.tex[b])){if(k==='facemask')continue;const t=loader.load('data:image/png;base64,'+v);t.flipY=false;t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;if(k==='pants')t.repeat.set(2,1);tex[b][k]=t;}}
+const meshes=[];
+for(const d of D.draws){const g=new THREE.BufferGeometry(); for(const a of ['position','normal','uv']) g.setAttribute(a,geo.getAttribute(a)); g.setIndex(d.tri);
+  const mat=new THREE.MeshStandardMaterial({color:d.tex?0xffffff:new THREE.Color(D.flat[d.group]||'#888'),roughness:.75,side:THREE.DoubleSide});
+  const me=new THREE.Mesh(g,mat); me.userData=d; me.visible=D.on.includes(d.group); scene.add(me); meshes.push(me);}
+let bank='home', ver=''; function setBank(b0){bank=b0; const b=b0+ver; for(const me of meshes){const d=me.userData; if(d.tex){me.material.map=tex[b][d.tex]; me.material.needsUpdate=true;}} setHelmet(b);
+  document.getElementById('bh').classList.toggle('on',b==='home'); document.getElementById('ba').classList.toggle('on',b==='away');}
+document.getElementById('bh').onclick=()=>setBank('home'); document.getElementById('ba').onclick=()=>setBank('away');
+if(D.compare){const c=document.getElementById('cmp'); c.style.display='flex'; document.getElementById('bo').textContent=D.compare[0]; document.getElementById('bn').textContent=D.compare[1];
+  const sv=v=>{ver=v; document.getElementById('bo').classList.toggle('on',v==='_old'); document.getElementById('bn').classList.toggle('on',v===''); setBank(bank);};
+  document.getElementById('bo').onclick=()=>sv('_old'); document.getElementById('bn').onclick=()=>sv(''); window.__ver=sv;}
+const parts=document.getElementById('parts');
+// helmet
+const hg=new THREE.BufferGeometry(); hg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(D.helmet.pos),3)); hg.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(D.helmet.nrm),3)); hg.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(D.helmet.uv),2));
+const hmeshes=[];
+for(const d of D.helmet.draws){const g=new THREE.BufferGeometry(); for(const a of ['position','normal','uv']) g.setAttribute(a,hg.getAttribute(a)); g.setIndex(d.tri);
+  const mat=new THREE.MeshStandardMaterial({color:d.kind==='shell'?0xffffff:(d.kind==='mask'?0xe6e6e6:0x222222),roughness:d.kind==='shell'?.35:.6,metalness:0,side:THREE.DoubleSide});
+  const me=new THREE.Mesh(g,mat); me.userData=d; if(d.kind==='decal') me.visible=false; scene.add(me); hmeshes.push(me);}
+function setHelmet(b){for(const me of hmeshes){const d=me.userData; if(d.kind==='shell'&&tex[b].helmet){me.material.map=tex[b].helmet; me.material.needsUpdate=true;}}}
+{const l=document.createElement('label'); const c=document.createElement('input'); c.type='checkbox'; c.checked=true; c.onchange=()=>{for(const me of hmeshes) me.visible=c.checked&&me.userData.kind!=='decal';}; l.append(c,'helmet (approx. placement)'); parts.append(l);}
+for(const gname of D.groups){ if(!D.draws.some(d=>d.group===gname)) continue; const l=document.createElement('label'); const c=document.createElement('input'); c.type='checkbox'; c.checked=D.on.includes(gname);
+  c.onchange=()=>{for(const me of meshes) if(me.userData.group===gname) me.visible=c.checked;}; l.append(c,gname); parts.append(l);}
+const fw={R:D.fwR,L:D.fwL};
+let BEND=0, DOWN=0;
+function bend(deg){BEND=deg; pose();}
+function pose(){const deg=BEND; const pos=geo.getAttribute('position'), nrm=geo.getAttribute('normal'); pos.array.set(P0); nrm.array.set(N0);
+  for(const s of ['R','L']){const h=D.hinge[s]; const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...h.axis),THREE.MathUtils.degToRad(deg)); const c=new THREE.Vector3(...h.c); const v=new THREE.Vector3(), n=new THREE.Vector3(); const w=fw[s];
+    for(let i=0;i<w.length;i++){const f=w[i]; if(!f) continue; v.set(P0[3*i],P0[3*i+1],P0[3*i+2]); const x=v.clone().sub(c).applyQuaternion(q).add(c); v.lerp(x,f); pos.array[3*i]=v.x;pos.array[3*i+1]=v.y;pos.array[3*i+2]=v.z;
+      n.set(N0[3*i],N0[3*i+1],N0[3*i+2]); const nr=n.clone().applyQuaternion(q); n.lerp(nr,f).normalize(); nrm.array[3*i]=n.x;nrm.array[3*i+1]=n.y;nrm.array[3*i+2]=n.z;}}
+  // arms down: rotate about z through the shoulder pivot, blended by the per-vertex weight
+  if(DOWN){const pv=D.pivot; for(let i=0;i<D.adw.length;i++){const w=D.adw[i]; if(!w) continue; const sgn=Math.sign(w), f=Math.abs(w);
+      const a=-sgn*THREE.MathUtils.degToRad(DOWN)*f, c=Math.cos(a), s=Math.sin(a); const cx=sgn*pv[0], cy=pv[1];
+      const x=pos.array[3*i]-cx, y=pos.array[3*i+1]-cy; pos.array[3*i]=cx+c*x-s*y; pos.array[3*i+1]=cy+s*x+c*y;
+      const nx=nrm.array[3*i], ny=nrm.array[3*i+1]; nrm.array[3*i]=c*nx-s*ny; nrm.array[3*i+1]=s*nx+c*ny;}}
+  pos.needsUpdate=true; nrm.needsUpdate=true; document.getElementById('bv').textContent=deg; document.getElementById('dv').textContent=DOWN;}
+document.getElementById('down').oninput=e=>{DOWN=+e.target.value; pose();}; window.__down=v=>{DOWN=v; pose();};
+document.getElementById('bend').oninput=e=>bend(+e.target.value);
+function size(){const w=el.clientWidth,h=el.clientHeight; R.setSize(w,h); cam.aspect=w/h; cam.updateProjectionMatrix();} addEventListener('resize',size); size();
+setBank('home');
+(function loop(){requestAnimationFrame(loop); R.render(scene,cam);})();
+</script></body></html>

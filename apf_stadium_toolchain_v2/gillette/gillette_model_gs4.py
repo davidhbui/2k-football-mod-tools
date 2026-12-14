@@ -1,0 +1,561 @@
+"""GS2: Gillette Stadium (2023+), procedural model from the user's reference photos (2026-10-15).
+
+Frame (toolchain convention): metres, Y up, field centre at the origin, +z = north end (lighthouse, big board),
++x = west sideline.  Game = model x 100 (cm), unmirrored.  Front faces are CCW seen from the side they face.
+
+Layout read from the photos:
+  * lower bowl all round (~30 rows), navy;
+  * sidelines (|z| <= SIDE_Z): ribbon, club tier (~8 rows; red between the 25s, navy beyond), two glass suite
+    levels, a steep upper deck (~26 rows) overhanging the suites, a white canopy with a light rack on top;
+  * the upper deck wraps the south corners (horseshoe) and stops at the north corners; corners fill the gap between
+    the lower bowl and the upper deck with a concourse fascia;
+  * south centre: glass concourse level, the south board (164 x 41.5 ft) and the end-zone building above it;
+  * north end: lower bowl only, the curved 370 x 60 ft board just above it, the 218 ft lighthouse behind.
+Seats follow the donor's seat texture layout (Federals texture 68, same as Metro / Landmark): per row a seat back
+(vertical, 0.5 m, v 0 -> 0.5) and a pan (horizontal, 0.4 m, v 0.5 -> 1), u = 2 per metre (one 50 cm seat per
+repeat), whole seats only, u restarted at every aisle.
+"""
+from __future__ import annotations
+
+import math
+import numpy as np
+
+P = {
+    # field-wall loop (rounded rectangle): half extents and corner radius
+    'wall_x': 41.0, 'wall_z': 63.0, 'wall_r': 15.0, 'wall_h': 1.4,
+    'seg': 6.0, 'arc_k': 10,              # straights split ~every 6 m; 10 segments per corner arc at every offset
+    'aisle_every': 2,                     # loop segments per seating section (aisle between sections)
+    'aisle_w': 1.2,                       # aisle width (m)
+    'side_z': 48.0,                       # |z| of the sideline zone (club, suites, canopy) = end of the straights
+    'red_z': 22.9,                        # club seats red between the 25-yard lines
+    'south_centre_x': 24.0,               # |x| of the south-end centre (board building, no upper deck)
+    # tiers: first-row front offset, first tread height, rise, tread depth, rows
+    'lower': dict(o0=0.8, y0=1.6, R=0.36, D=0.85, N=30),
+    'club': dict(o0=28.6, y0=12.9, R=0.42, D=0.90, N=8),
+    'upper': dict(o0=31.0, y0=28.5, R=0.55, D=0.85, N=26),
+    'cross_aisle': 2.3,                   # walkway behind the lower bowl (m)
+    'suite_off': 36.2, 'suite_bands': [(16.2, 18.0, 'ribbon'), (18.0, 21.6, 'glass'), (21.6, 22.6, 'concrete'),
+                                       (22.6, 26.2, 'glass'), (26.2, 27.6, 'ribbon')],
+    'deck_front_drop': 1.0,               # upper-deck front fascia depth below the first tread
+    'rim_h': 1.6,                         # parapet at the back of the upper deck
+    # GS3 (photos 10/11): a steel light truss over each sideline upper deck on raked arms, lamps along its face
+    'truss_off': 45.0, 'truss_y': 55.0, 'truss_h': 3.2, 'truss_d': 1.6, 'arm_every': 3,
+    # GS3: north-end gateway (opening through the north lower bowl under the board, bridge across it)
+    'gate_hw': 9.0, 'bridge_y0': 8.5, 'bridge_y1': 12.4,
+    # GS3: north-corner towers between the upper-deck ends and the board
+    'tower_y': 42.0, 'tower_d': 22.0,
+    # north board: 370 x 60 ft along loop offset nb_off, just above the north lower bowl
+    'nb_len': 112.8, 'nb_h': 18.3, 'nb_off': 28.6, 'nb_y0': 16.0, 'nb_depth': 3.0,
+    # south board (164 x 41.5 ft) + end-zone building above it
+    'sb_w': 50.0, 'sb_h': 12.65, 'sb_off': 28.6, 'sb_y0': 20.5, 'bldg_w': 68.0, 'bldg_h': 11.0, 'bldg_d': 26.0,
+    # lighthouse (OSM: x -1.0, z 136.5), 218 ft
+    'lh_x': -1.0, 'lh_z': 136.5, 'lh_h': 66.4, 'lh_r0': 5.0, 'lh_r1': 3.4, 'lh_gallery_y': 54.0,
+}
+
+COLORS = {'seat_navy': '#1f2d4d', 'seat_red': '#a3232b', 'slope': '#b9b4a8', 'concrete': '#bdb8ad',
+          'glass': '#1f2d3a', 'dark': '#14171b', 'ribbon': '#1a2440', 'white': '#ecebe6', 'wall': '#1b2a4a',
+          'steel': '#8c949a', 'lamps': '#f4f1e2', 'lighthouse': '#dcdad2', 'lantern': '#2c3e4e'}
+
+
+class Part:
+    def __init__(self, name):
+        self.name = name
+        self.P, self.N, self.UV, self.T = [], [], [], []
+
+    def tri(self, a, b, c, n=None, uv=((0, 0), (1, 0), (0, 1))):
+        a, b, c = (np.asarray(x, float) for x in (a, b, c))
+        fn = np.cross(b - a, c - a)
+        L = np.linalg.norm(fn)
+        if L < 1e-9:
+            return
+        fn /= L
+        if n is not None and fn @ np.asarray(n, float) < 0:
+            b, c = c, b
+            uv = (uv[0], uv[2], uv[1])
+            fn = -fn
+        i = len(self.P)
+        self.P += [a, b, c]; self.N += [fn] * 3
+        self.UV += [np.asarray(u, float) for u in uv]
+        self.T.append((i, i + 1, i + 2))
+
+    def quad(self, a, b, c, d, n=None, both=False, uv=((0, 0), (1, 0), (1, 1), (0, 1))):
+        for nn in ([n] if not both else [n, -np.asarray(n, float)]):
+            self.tri(a, b, c, nn, (uv[0], uv[1], uv[2]))
+            self.tri(a, c, d, nn, (uv[0], uv[2], uv[3]))
+
+    def grid(self, rows, n, uvs=None):
+        """Strip-friendly quad grid: rows = list of polylines (each a list of 3-D points, same length), adjacent
+        rows joined.  n(i, j) -> facing normal for the quad between rows i, i+1 and points j, j+1.  Vertices are
+        shared inside the grid (so the packer's strips stay long)."""
+        base = len(self.P)
+        R, C = len(rows), len(rows[0])
+        for i in range(R):
+            for j in range(C):
+                self.P.append(np.asarray(rows[i][j], float))
+                self.UV.append(np.asarray(uvs[i][j], float) if uvs is not None else np.zeros(2))
+                self.N.append(np.zeros(3))
+        acc = np.zeros((R * C, 3))
+        for i in range(R - 1):
+            for j in range(C - 1):
+                a, b, c, d = (base + i * C + j, base + i * C + j + 1, base + (i + 1) * C + j + 1, base + (i + 1) * C + j)
+                want = np.asarray(n(i, j), float)
+                for t in ((a, b, c), (a, c, d)):
+                    pa, pb, pc = (self.P[k] for k in t)
+                    fn = np.cross(pb - pa, pc - pa)
+                    if np.linalg.norm(fn) < 1e-9:
+                        continue
+                    if fn @ want < 0:
+                        t = (t[0], t[2], t[1]); fn = -fn
+                    self.T.append(t)
+                    for k in t:
+                        acc[k - base] += fn
+        for k in range(R * C):
+            L = np.linalg.norm(acc[k])
+            self.N[base + k] = acc[k] / L if L > 1e-9 else np.array([0, 1.0, 0])
+
+    def arrays(self):
+        if not self.T:
+            return np.zeros((0, 3)), np.zeros((0, 3)), np.zeros((0, 2)), np.zeros((0, 3), int)
+        return np.array(self.P), np.array(self.N), np.array(self.UV), np.array(self.T, int)
+
+
+# ---- the loop ----------------------------------------------------------------------------------------------
+def loop(off, p=P):
+    """Rounded rectangle offset outward by `off`: list of (x, z, nx, nz), anticlockwise from above, closed.
+    Every offset has the same point count, so index i is the same radial line at every offset."""
+    X, Z, R = p['wall_x'] - p['wall_r'], p['wall_z'] - p['wall_r'], p['wall_r'] + off
+    pts = []
+
+    def straight(x0, z0, x1, z1, nx, nz):
+        L = math.hypot(x1 - x0, z1 - z0)
+        k = max(1, int(round(L / p['seg'])))
+        for i in range(k):
+            t = i / k
+            pts.append((x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, nx, nz))
+
+    def arc(cx, cz, a0):
+        for i in range(p['arc_k']):
+            a = math.radians(a0 + 90.0 * i / p['arc_k'])
+            pts.append((cx + R * math.cos(a), cz + R * math.sin(a), math.cos(a), math.sin(a)))
+    straight(X + R, -Z, X + R, Z, 1, 0); arc(X, Z, 0.0)
+    straight(X, Z + R, -X, Z + R, 0, 1); arc(-X, Z, 90.0)
+    straight(-X - R, Z, -X - R, -Z, -1, 0); arc(-X, -Z, 180.0)
+    straight(-X, -Z - R, X, -Z - R, 0, -1); arc(X, -Z, 270.0)
+    return pts
+
+
+def at(q, off, y):
+    """3-D point on loop point q = (x, z, nx, nz) of loop(0) pushed out by `off`."""
+    return (q[0] + q[2] * off, y, q[1] + q[3] * off)
+
+
+def seg_mid(L0, i):
+    j = (i + 1) % len(L0)
+    return (L0[i][0] + L0[j][0]) / 2, (L0[i][1] + L0[j][1]) / 2
+
+
+def zone(x, z, p=P):
+    """Zone of a loop segment by its midpoint on the wall loop."""
+    if abs(z) <= p['side_z'] and abs(x) >= p['wall_x'] - 1.0:
+        return 'side'
+    if z > 0:
+        return 'north'
+    if abs(x) <= p['south_centre_x']:
+        return 'south_centre'
+    return 'south_corner'
+
+
+def runs(mask):
+    """Contiguous runs [i0, i1) of True segments on the closed loop (a run may wrap)."""
+    n = len(mask)
+    if all(mask):
+        return [(0, n)]
+    start = next(i for i in range(n) if not mask[i])
+    out, cur = [], None
+    for k in range(1, n + 1):
+        i = (start + k) % n
+        if mask[i] and cur is None:
+            cur = k
+        if (not mask[i] or k == n) and cur is not None:
+            end = k if not mask[i] else k + 1
+            out.append(((start + cur) % n, end - cur))
+            cur = None
+    return out          # (first segment index, segment count)
+
+
+def polyline(L, i0, cnt, off, y):
+    n = len(L)
+    return [at(L[(i0 + k) % n], off, y) for k in range(cnt + 1)]
+
+
+def trim(line, a, b):
+    """Cut a polyline to arc length [a, total - b]."""
+    pts = [np.asarray(q, float) for q in line]
+    cum = [0.0]
+    for i in range(len(pts) - 1):
+        cum.append(cum[-1] + np.linalg.norm(pts[i + 1] - pts[i]))
+    s0, s1 = a, cum[-1] - b
+
+    def point_at(s):
+        for i in range(len(pts) - 1):
+            if cum[i + 1] >= s:
+                L = cum[i + 1] - cum[i]
+                return pts[i] + (pts[i + 1] - pts[i]) * ((s - cum[i]) / L if L else 0.0)
+        return pts[-1]
+    return [point_at(s0)] + [pts[i] for i in range(len(pts)) if s0 < cum[i] < s1] + [point_at(s1)]
+
+
+def trim_params(line, a, b):
+    """(segment index, fraction) of the points of `line` cut to arc length [a, total - b]: the two cut points plus
+    every interior vertex between them.  Evaluated on a concentric line at another offset, they stay radial."""
+    pts = [np.asarray(q, float) for q in line]
+    cum = [0.0]
+    for i in range(len(pts) - 1):
+        cum.append(cum[-1] + np.linalg.norm(pts[i + 1] - pts[i]))
+    s0, s1 = a, cum[-1] - b
+
+    def param(s):
+        for i in range(len(pts) - 1):
+            if cum[i + 1] >= s:
+                L = cum[i + 1] - cum[i]
+                return (i, (s - cum[i]) / L if L else 0.0)
+        return (len(pts) - 2, 1.0)
+    inner = [(i, 0.0) for i in range(1, len(pts) - 1) if s0 < cum[i] < s1]
+    return [param(s0)] + inner + [param(s1)]
+
+
+def arclen(line):
+    return sum(np.linalg.norm(np.asarray(line[i + 1]) - np.asarray(line[i])) for i in range(len(line) - 1))
+
+
+# ---- seating ---------------------------------------------------------------------------------------------
+SEAT_BACK, PAN_FRONT, PAN_BACK, SEAT_H = 0.5, 0.12, 0.55, 0.45
+SEAT_SPANS = []          # one dict per seat row (pan front / back polylines, seat count, section id) for the crowd
+SECTION_COUNTER = [0]
+
+
+def seat_section(parts, colour_of, L0, i0, cnt, tier, deck, p=P):
+    """Seat rows over loop segments [i0, i0+cnt), whole seats, aisle gaps at both ends, u restarted per section.
+    The slope underneath (one plane through the treads' rear corners) is emitted per section too."""
+    t = p[tier]
+    gap = p['aisle_w'] / 2
+    sec_id = SECTION_COUNTER[0]; SECTION_COUNTER[0] += 1
+    for r in range(t['N']):
+        o = t['o0'] + r * t['D']
+        y = t['y0'] + r * t['R']
+        base_line = polyline(L0, i0, cnt, o + PAN_FRONT, y)
+        L = arclen(base_line) - 2 * gap
+        nseat = int(math.floor(L / 0.5))
+        if nseat < 2:
+            continue
+        extra = (L - nseat * 0.5) / 2
+        params = trim_params(base_line, gap + extra, gap + extra)     # same radial positions on every line
+        rows3 = []
+        for off, yy in ((o + PAN_FRONT, y + SEAT_H), (o + PAN_BACK, y + SEAT_H), (o + PAN_BACK + 0.07, y + SEAT_H + SEAT_BACK)):
+            pl = [np.asarray(q, float) for q in polyline(L0, i0, cnt, off, yy)]
+            rows3.append([pl[i] + (pl[i + 1] - pl[i]) * f for i, f in params])
+        m = len(params)
+        # u: 2 per metre along the front line, ending exactly on whole seats
+        cum = [0.0]
+        for j in range(1, m):
+            cum.append(cum[-1] + np.linalg.norm(rows3[0][j] - rows3[0][j - 1]))
+        k = nseat / max(cum[-1], 1e-6)
+        us = [c * k for c in cum]
+        uvs = [[(u, 1.0) for u in us], [(u, 0.5) for u in us], [(u, 0.0) for u in us]]
+        nrm_in = lambda i, j, _r=rows3: np.array([-(_r[0][j][0]) , 0.0, -(_r[0][j][2])])
+        col = colour_of(r)
+        prt = parts['seat_' + col]
+        def nfun(i, j, rr=rows3):
+            if i == 0:
+                return np.array([0, 1.0, 0])
+            a = rr[0][j]; return np.array([-a[0], 0.0, -a[2]])   # back faces the field (roughly)
+        prt.grid(rows3, nfun, uvs)
+        SEAT_SPANS.append({'deck': deck, 'colour': col, 'section': sec_id, 'row': r, 'y': y + SEAT_H, 'seats': nseat,
+                           'front': [q_.tolist() for q_ in rows3[0]], 'back': [q_.tolist() for q_ in rows3[1]]})
+    # slope under this section: plane through the treads' rear corners, from below the first tread to the last
+    o_a, y_a = t['o0'], t['y0'] - t['R']
+    o_b, y_b = t['o0'] + t['N'] * t['D'], t['y0'] + (t['N'] - 1) * t['R']
+    la = polyline(L0, i0, cnt, o_a, y_a); lb = polyline(L0, i0, cnt, o_b, y_b)
+    parts['slope'].grid([la, lb], lambda i, j: np.array([-L0[(i0 + j) % len(L0)][2] * (y_b - y_a), o_b - o_a,
+                                                          -L0[(i0 + j) % len(L0)][3] * (y_b - y_a)]))
+
+
+def band(part, L0, i0, cnt, off, y0, y1, facing='in', both=False):
+    lo = polyline(L0, i0, cnt, off, y0); hi = polyline(L0, i0, cnt, off, y1)
+    s = -1 if facing == 'in' else 1
+    def n(i, j):
+        q = L0[(i0 + j) % len(L0)]
+        return np.array([s * q[2], 0, s * q[3]])
+    part.grid([lo, hi], n)
+    if both:
+        part.grid([lo, hi], lambda i, j: -n(i, j))
+
+
+def flat(part, L0, i0, cnt, off0, off1, y0, y1=None, up=True):
+    y1 = y0 if y1 is None else y1
+    a = polyline(L0, i0, cnt, off0, y0); b = polyline(L0, i0, cnt, off1, y1)
+    part.grid([a, b], lambda i, j: np.array([0, 1.0 if up else -1.0, 0]))
+
+
+def box(part, c, half, axes=None):
+    cx, cy, cz = c; hx, hy, hz = half
+    ex = np.array([1.0, 0, 0]) if axes is None else np.asarray(axes[0], float)
+    ez = np.array([0, 0, 1.0]) if axes is None else np.asarray(axes[1], float)
+    ey = np.array([0, 1.0, 0])
+    C = np.array(c, float)
+    v = lambda sx, sy, sz: C + ex * sx * hx + ey * sy * hy + ez * sz * hz
+    for n, q in ((ex, [v(1, -1, -1), v(1, -1, 1), v(1, 1, 1), v(1, 1, -1)]),
+                 (-ex, [v(-1, -1, 1), v(-1, -1, -1), v(-1, 1, -1), v(-1, 1, 1)]),
+                 (ey, [v(-1, 1, -1), v(1, 1, -1), v(1, 1, 1), v(-1, 1, 1)]),
+                 (-ey, [v(-1, -1, 1), v(1, -1, 1), v(1, -1, -1), v(-1, -1, -1)]),
+                 (ez, [v(1, -1, 1), v(-1, -1, 1), v(-1, 1, 1), v(1, 1, 1)]),
+                 (-ez, [v(-1, -1, -1), v(1, -1, -1), v(1, 1, -1), v(-1, 1, -1)])):
+        part.quad(*q, n=n)
+
+
+def frustum(part, cx, cz, y0, y1, r0, r1, k=8, cap=True):
+    for i in range(k):
+        a0, a1 = 2 * math.pi * i / k, 2 * math.pi * (i + 1) / k
+        p0 = (cx + r0 * math.cos(a0), y0, cz + r0 * math.sin(a0)); p1 = (cx + r0 * math.cos(a1), y0, cz + r0 * math.sin(a1))
+        q0 = (cx + r1 * math.cos(a0), y1, cz + r1 * math.sin(a0)); q1 = (cx + r1 * math.cos(a1), y1, cz + r1 * math.sin(a1))
+        am = (a0 + a1) / 2
+        part.quad(p0, p1, q1, q0, np.array([math.cos(am), 0.3 * (r0 - r1) / max(y1 - y0, 1e-6), math.sin(am)]))
+        if cap and r1 > 0.01:
+            part.tri((cx, y1, cz), q0, q1, (0, 1, 0))
+
+
+def beam(part, a, b, r):
+    """Square-section beam from a to b (half width r)."""
+    ax = b - a; L = np.linalg.norm(ax); ax = ax / L
+    u = np.cross(ax, [0, 1.0, 0]) if abs(ax[1]) < 0.95 else np.cross(ax, [1.0, 0, 0])
+    u /= np.linalg.norm(u); v = np.cross(ax, u)
+    c = [a + (u * sx + v * sy) * r for sx, sy in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+    for i in range(4):
+        p0, p1 = c[i], c[(i + 1) % 4]
+        nrm = (p0 + p1) / 2 - a
+        part.quad(p0, p1, p1 + ax * L, p0 + ax * L, n=nrm)
+
+
+SCREENS = {}
+SIDE_RUNS = []
+GATE = []
+LAMP_ROWS = []      # GS3: light-truss lamp strips (line in metres, inward normals, strip height) for the glows
+LAMPS = []          # light-rack heads: dict(centre, right, up, face, w, h) in metres, for the glow placement (GS3)
+
+
+# ---- build ---------------------------------------------------------------------------------------------
+def build(p=P):
+    SEAT_SPANS.clear(); SECTION_COUNTER[0] = 0; LAMPS.clear(); SCREENS.clear(); SIDE_RUNS.clear(); LAMP_ROWS.clear()
+    names = ('wall', 'seat_navy', 'seat_red', 'slope', 'concrete', 'glass', 'dark', 'ribbon', 'white', 'steel',
+             'lamps', 'lighthouse', 'lantern')
+    parts = {k: Part(k) for k in names}
+    L0 = loop(0.0)
+    n = len(L0)
+    Z = [zone(*seg_mid(L0, i)) for i in range(n)]
+    lo, cl, up = p['lower'], p['club'], p['upper']
+    lower_top = lo['y0'] + (lo['N'] - 1) * lo['R']
+    lower_back = lo['o0'] + lo['N'] * lo['D']
+    ca = lower_back + p['cross_aisle']
+
+    # field wall (pads) and its cap, all round
+    band(parts['wall'], L0, 0, n, 0.0, 0.0, p['wall_h'])
+    flat(parts['concrete'], L0, 0, n, 0.0, lo['o0'], p['wall_h'])
+
+    # lower bowl: sections of aisle_every segments, every zone
+    k = p['aisle_every']
+    gate = [Z[i] == 'north' and abs(seg_mid(L0, i)[0]) < p['gate_hw'] for i in range(n)]
+    for s in range(0, n, k):
+        cnt_ = min(k, n - s)
+        if any(gate[(s + j) % n] for j in range(cnt_)):
+            continue
+        seat_section(parts, lambda r: 'navy', L0, s, cnt_, 'lower', 'lower')
+    gate_sec = [any(gate[(s - s % k + j) % n] for j in range(min(k, n - (s - s % k)))) for s in range(n)]
+    GATE[:] = gate_sec
+    # cross-aisle walkway behind the lower bowl + ribbon board facing the field at its front
+    for (i0, cnt) in runs([not g for g in gate_sec]):
+        flat(parts['concrete'], L0, i0, cnt, lower_back, ca, lower_top)
+        band(parts['ribbon'], L0, i0, cnt, lower_back, lower_top - 0.2, lower_top + 0.9)
+        for e, sgn in ((i0, -1), ((i0 + cnt) % n, 1)):          # side walls of the gateway (lower-bowl profile)
+            if not (gate_sec[(e - 1) % n] or gate_sec[e % n]):
+                continue
+            q = L0[e % n]
+            tang = np.array([-q[3], 0, q[2]]) * sgn
+            prof = [at(q, 0.0, 0.0), at(q, 0.0, p['wall_h']), at(q, lo['o0'], lo['y0'] - lo['R']),
+                    at(q, lower_back, lower_top), at(q, ca, lower_top), at(q, ca, 0.0)]
+            for a_ in range(1, len(prof) - 1):
+                parts['concrete'].tri(prof[0], prof[a_], prof[a_ + 1], tang)
+                parts['concrete'].tri(prof[0], prof[a_], prof[a_ + 1], -tang)
+    for (i0, cnt) in runs(gate_sec):                             # the bridge across the gateway, ribbon on its face
+        band(parts['ribbon'], L0, i0, cnt, lower_back - 2.0, p['bridge_y0'] + 1.6, p['bridge_y1'])
+        band(parts['steel'], L0, i0, cnt, lower_back - 2.0, p['bridge_y0'], p['bridge_y0'] + 1.6)
+        flat(parts['concrete'], L0, i0, cnt, lower_back - 2.0, ca, p['bridge_y0'], up=False)
+        flat(parts['concrete'], L0, i0, cnt, lower_back - 2.0, ca, p['bridge_y1'])
+        band(parts['steel'], L0, i0, cnt, ca, p['bridge_y0'], p['bridge_y1'], facing='out')
+
+    for (i0, cnt) in runs([z == 'side' for z in Z]):
+        # club tier (red between the 25s)
+        for s in range(0, cnt, k):
+            ii = (i0 + s) % n
+            mx, mz = seg_mid(L0, ii)
+            red = abs(mz) <= p['red_z']
+            seat_section(parts, lambda r, red=red: 'red' if red else 'navy', L0, ii, min(k, cnt - s), 'club', 'club')
+        # riser between cross-aisle and the first club row
+        band(parts['concrete'], L0, i0, cnt, ca, lower_top, cl['y0'] - cl['R'])
+        club_back = cl['o0'] + cl['N'] * cl['D']
+        club_top = cl['y0'] + (cl['N'] - 1) * cl['R']
+        flat(parts['concrete'], L0, i0, cnt, club_back, p['suite_off'], club_top)
+        # suite facade bands
+        for y0, y1, kind in p['suite_bands']:
+            band(parts[kind], L0, i0, cnt, p['suite_off'], y0, y1)
+        band(parts['concrete'], L0, i0, cnt, p['suite_off'], club_top, p['suite_bands'][0][0])
+        # (light truss added after the upper deck, which sets the arm footings)
+        SIDE_RUNS.append((i0, cnt))
+
+    # upper deck: every zone but the north end and the south centre (horseshoe)
+    upper_mask = [z in ('side', 'south_corner') for z in Z]
+    up_back = up['o0'] + up['N'] * up['D']
+    up_top = up['y0'] + (up['N'] - 1) * up['R']
+    for (i0, cnt) in runs(upper_mask):
+        for s in range(0, cnt, k):
+            seat_section(parts, lambda r: 'navy', L0, (i0 + s) % n, min(k, cnt - s), 'upper', 'upper')
+        # deck front fascia + soffit
+        band(parts['concrete'], L0, i0, cnt, up['o0'], up['y0'] - up['R'] - p['deck_front_drop'], up['y0'] - up['R'] + 0.3)
+        flat(parts['concrete'], L0, i0, cnt, up['o0'], p['suite_off'] + 0.3, up['y0'] - up['R'] - p['deck_front_drop'], up=False)
+        # rear parapet, rim cap, outer facade down to the ground
+        band(parts['concrete'], L0, i0, cnt, up_back, up_top, up_top + p['rim_h'])
+        flat(parts['concrete'], L0, i0, cnt, up_back, up_back + 0.5, up_top + p['rim_h'])
+        band(parts['concrete'], L0, i0, cnt, up_back + 0.5, 0.0, up_top + p['rim_h'], facing='out')
+        # end caps where the deck stops (north corners, either side of the south-end building): radial profile
+        yb = up['y0'] - up['R'] - p['deck_front_drop']
+        for e, sgn in ((i0, -1), ((i0 + cnt) % n, 1)):
+            q = L0[e]
+            prof = [(up['o0'], yb), (up['o0'], up['y0'] - up['R'] + 0.3), (up_back, up_top + p['rim_h']),
+                    (up_back + 0.5, up_top + p['rim_h']), (up_back + 0.5, yb)]
+            pts = [at(q, o_, y_) for o_, y_ in prof]
+            tang = np.array([-q[3], 0, q[2]]) * sgn          # along the loop, pointing out of the run
+            for a_ in range(1, len(pts) - 1):
+                parts['concrete'].tri(pts[0], pts[a_], pts[a_ + 1], tang)
+                parts['concrete'].tri(pts[0], pts[a_], pts[a_ + 1], -tang)
+            if Z[e % n] == 'north' or Z[(e - 1) % n] == 'north':   # support wall under the cap down to the concourse
+                parts['concrete'].quad(at(q, up['o0'], yb), at(q, up_back + 0.5, yb), at(q, up_back + 0.5, 0.0),
+                                       at(q, ca, 0.0), n=tang, both=True)
+    # light truss over each sideline upper deck: box beam on raked arms from the deck rim, lamp strip on its face
+    to, ty, th, td = p['truss_off'], p['truss_y'], p['truss_h'], p['truss_d']
+    for (i0, cnt) in SIDE_RUNS:
+        band(parts['steel'], L0, i0, cnt, to, ty - th / 2, ty + th / 2)                       # face (behind the lamps)
+        band(parts['steel'], L0, i0, cnt, to + td, ty - th / 2, ty + th / 2, facing='out')    # back
+        flat(parts['steel'], L0, i0, cnt, to, to + td, ty + th / 2)                            # top
+        flat(parts['steel'], L0, i0, cnt, to, to + td, ty - th / 2, up=False)                  # bottom
+        band(parts['lamps'], L0, i0, cnt, to - 0.08, ty - th / 2 + 0.25, ty + th / 2 - 0.25)  # lamp strip
+        LAMP_ROWS.append({'line': [list(map(float, q_)) for q_ in polyline(L0, i0, cnt, to - 0.35, ty)],
+                          'inward': [[-L0[(i0 + j) % n][2], 0.0, -L0[(i0 + j) % n][3]] for j in range(cnt + 1)],
+                          'h': th - 0.5})
+        for e, sgn in ((i0, -1), ((i0 + cnt) % n, 1)):                                          # truss end caps
+            q = L0[e % n]; tang = np.array([-q[3], 0, q[2]]) * sgn
+            parts['steel'].quad(at(q, to, ty - th / 2), at(q, to + td, ty - th / 2), at(q, to + td, ty + th / 2),
+                                at(q, to, ty + th / 2), n=tang)
+        for s_ in range(0, cnt + 1, p['arm_every']):
+            q = L0[(i0 + s_) % n]
+            beam(parts['steel'], np.array(at(q, up_back + 0.2, up_top + p['rim_h'])), np.array(at(q, to + td * 0.5, ty)), 0.45)
+
+    # corners: concourse fascia between the lower bowl and the upper deck (glass band in the middle)
+    for (i0, cnt) in runs([z == 'south_corner' for z in Z]):
+        band(parts['concrete'], L0, i0, cnt, ca, lower_top, lower_top + 3.0)
+        band(parts['glass'], L0, i0, cnt, ca, lower_top + 3.0, lower_top + 8.0)
+        band(parts['concrete'], L0, i0, cnt, ca, lower_top + 8.0, up['y0'] - up['R'] - p['deck_front_drop'])
+        flat(parts['concrete'], L0, i0, cnt, ca, up['o0'], up['y0'] - up['R'] - p['deck_front_drop'], up=False)
+
+    # north end: concourse wall behind the lower bowl, the big curved board above it, outer wall
+    for (i0, cnt) in runs([z == 'north' and not g for z, g in zip(Z, GATE)]):
+        band(parts['concrete'], L0, i0, cnt, ca, lower_top, lower_top + 2.5)
+        band(parts['concrete'], L0, i0, cnt, ca + 0.4, 0.0, lower_top + 2.5, facing='out')
+    nb = loop(p['nb_off'])
+    north_pts = sorted([q for q in nb if q[1] > 0], key=lambda q: math.atan2(q[1], q[0]))
+    cum = [0.0]
+    for i in range(1, len(north_pts)):
+        cum.append(cum[-1] + math.hypot(north_pts[i][0] - north_pts[i - 1][0], north_pts[i][1] - north_pts[i - 1][1]))
+    mid = min(range(len(north_pts)), key=lambda i: abs(north_pts[i][0]))
+    sel = [q for q, s in zip(north_pts, cum) if abs(s - cum[mid]) <= p['nb_len'] / 2]
+    y0, y1, d = p['nb_y0'], p['nb_y0'] + p['nb_h'], p['nb_depth']
+    scr_lo = [(q[0], y0, q[1]) for q in sel]; scr_hi = [(q[0], y1, q[1]) for q in sel]
+    parts['dark'].grid([scr_lo, scr_hi], lambda i, j: np.array([-sel[j][2], 0, -sel[j][3]]))
+    bk_lo = [(q[0] + q[2] * d, y0 - 1.2, q[1] + q[3] * d) for q in sel]
+    bk_hi = [(q[0] + q[2] * d, y1 + 1.2, q[1] + q[3] * d) for q in sel]
+    parts['steel'].grid([bk_lo, bk_hi], lambda i, j: np.array([sel[j][2], 0, sel[j][3]]))
+    parts['steel'].grid([scr_hi, bk_hi], lambda i, j: np.array([0, 1.0, 0]))
+    parts['steel'].grid([bk_lo, scr_lo], lambda i, j: np.array([0, -1.0, 0]))
+    for e in (0, -1):            # end caps
+        q = sel[e]; o = 1 if e == 0 else -1
+        a_ = np.array([q[0], y0 - 1.2, q[1]]); b_ = np.array([q[0] + q[2] * d, y0 - 1.2, q[1] + q[3] * d])
+        tang = np.array([sel[1][0] - sel[0][0], 0, sel[1][1] - sel[0][1]]) if e == 0 else np.array([sel[-1][0] - sel[-2][0], 0, sel[-1][1] - sel[-2][1]])
+        parts['steel'].quad(a_, b_, b_ + [0, y1 - y0 + 2.4, 0], a_ + [0, y1 - y0 + 2.4, 0], n=-tang if e == 0 else tang)
+    for q in sel[::3]:
+        box(parts['steel'], (q[0] + q[2] * d * 0.5, (y0 - 1.2) / 2, q[1] + q[3] * d * 0.5), (0.8, (y0 - 1.2) / 2, 0.8))
+    # north-corner towers on the north segments the board doesn't span (closes the gap to the upper-deck ends)
+    on_board = set()
+    for q in sel:
+        on_board.add(min(range(n), key=lambda i: (nb[i][0] - q[0]) ** 2 + (nb[i][1] - q[1]) ** 2))
+    tower = [Z[i] == 'north' and not (i in on_board and (i + 1) % n in on_board) for i in range(n)]
+    # GS4 (aerials 15/16): behind the board a curved, glass-fronted building from the plaza up to the board top
+    board_mask = [i in on_board and (i + 1) % n in on_board for i in range(n)]
+    gb0, gb1 = p['nb_off'] + d + 0.5, p['nb_off'] + d + 14.0
+    for (i0, cnt) in runs(board_mask):
+        band(parts['glass'], L0, i0, cnt, gb1, 3.0, y1 - 1.0, facing='out')
+        band(parts['concrete'], L0, i0, cnt, gb1, 0.0, 3.0, facing='out')
+        band(parts['concrete'], L0, i0, cnt, gb1, y1 - 1.0, y1 + 1.2, facing='out')
+        flat(parts['concrete'], L0, i0, cnt, gb0, gb1, y1 + 1.2)
+        for e, sgn in ((i0, -1), ((i0 + cnt) % n, 1)):
+            q = L0[e % n]; tang = np.array([-q[3], 0, q[2]]) * sgn
+            parts['concrete'].quad(at(q, gb0, 0.0), at(q, gb1, 0.0), at(q, gb1, y1 + 1.2), at(q, gb0, y1 + 1.2), n=tang, both=True)
+    ty_, td_ = p['tower_y'], p['tower_d']
+    for (i0, cnt) in runs(tower):
+        band(parts['concrete'], L0, i0, cnt, ca, lower_top + 2.5, lower_top + 6.0)
+        band(parts['glass'], L0, i0, cnt, ca, lower_top + 6.0, lower_top + 12.0)
+        band(parts['concrete'], L0, i0, cnt, ca, lower_top + 12.0, lower_top + 13.5)
+        band(parts['glass'], L0, i0, cnt, ca, lower_top + 13.5, ty_ - 3.0)
+        band(parts['concrete'], L0, i0, cnt, ca, ty_ - 3.0, ty_)
+        flat(parts['concrete'], L0, i0, cnt, ca, ca + td_, ty_)
+        band(parts['concrete'], L0, i0, cnt, ca + td_, 0.0, ty_, facing='out')
+        for e, sgn in ((i0, -1), ((i0 + cnt) % n, 1)):
+            q = L0[e % n]; tang = np.array([-q[3], 0, q[2]]) * sgn
+            parts['concrete'].quad(at(q, ca, 0.0), at(q, ca + td_, 0.0), at(q, ca + td_, ty_), at(q, ca, ty_), n=tang, both=True)
+    yc = (y0 + y1) / 2
+    zf = p['wall_z'] + p['nb_off'] - 0.4
+    SCREENS.update({'north_left': (20.0, yc, zf), 'north_right': (-20.0, yc, zf), 'north_centre': (0.0, yc, zf)})
+
+    # south centre: glass concourse level, the board, the end-zone building with banner boxes on top
+    for (i0, cnt) in runs([z == 'south_centre' for z in Z]):
+        band(parts['concrete'], L0, i0, cnt, ca, lower_top, lower_top + 1.5)
+        band(parts['glass'], L0, i0, cnt, ca, lower_top + 1.5, p['sb_y0'] - 1.0)
+        band(parts['concrete'], L0, i0, cnt, ca, p['sb_y0'] - 1.0, p['sb_y0'])
+    zs = -(p['wall_z'] + p['sb_off'])
+    hw, sy0, sy1 = p['sb_w'] / 2, p['sb_y0'], p['sb_y0'] + p['sb_h']
+    parts['dark'].quad((-hw, sy0, zs), (hw, sy0, zs), (hw, sy1, zs), (-hw, sy1, zs), n=np.array([0, 0, 1.0]))
+    bw, bh, bd = p['bldg_w'] / 2, p['bldg_h'], p['bldg_d']
+    box(parts['concrete'], (0, (sy0 - 1.0 + sy1 + bh) / 2, zs - bd / 2 - 0.3), (bw, (sy1 + bh - sy0 + 1.0) / 2, bd / 2))
+    for q in range(7):           # banner boxes on the roof
+        x = -bw + 6 + q * (2 * bw - 12) / 6
+        box(parts['white'], (x, sy1 + bh + 2.5, zs - 2.0), (2.2, 2.5, 0.4))
+    SCREENS['south'] = (0.0, (sy0 + sy1) / 2, zs + 0.4)
+
+    # lighthouse
+    lx, lz, H, g = p['lh_x'], p['lh_z'], p['lh_h'], p['lh_gallery_y']
+    frustum(parts['lighthouse'], lx, lz, 0.0, g, p['lh_r0'], p['lh_r1'], k=8, cap=False)
+    frustum(parts['white'], lx, lz, g, g + 1.0, p['lh_r1'] + 2.2, p['lh_r1'] + 2.2, k=12, cap=True)
+    frustum(parts['lantern'], lx, lz, g + 1.0, g + 7.5, p['lh_r1'] + 0.8, p['lh_r1'] + 0.8, k=12, cap=False)
+    frustum(parts['dark'], lx, lz, g + 7.5, H, p['lh_r1'] + 1.4, 0.05, k=12, cap=False)
+    return parts
+
+
+def stats(parts):
+    return {k: (len(prt.T), len(prt.P)) for k, prt in parts.items()}
+
+
+if __name__ == '__main__':
+    ps = build()
+    tv = 0
+    for k, (t, v) in stats(ps).items():
+        tv += v
+        print(f'{k:11s} {t:6d} triangles {v:6d} vertices')
+    print('total vertices', tv, '| seat rows', len(SEAT_SPANS), '| lamp rows', len(LAMP_ROWS),
+          '| seats', sum(r['seats'] for r in SEAT_SPANS), '| sections', SECTION_COUNTER[0])

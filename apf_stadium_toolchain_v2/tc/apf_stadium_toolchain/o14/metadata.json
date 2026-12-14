@@ -1,0 +1,20 @@
+{
+  "schema": "apf2k8_mod_studio_asset_export/v1",
+  "outer_index": 14,
+  "inner_index": 8,
+  "name": "stadium",
+  "type_name": "SCNE",
+  "parts": [
+    {
+      "path": "part-00.bin",
+      "length": 4199168,
+      "sha256": "b3028883de8d71d90850bab68ba29b91badd7107f8f9fbfab132a19a818379e4"
+    },
+    {
+      "path": "part-01.bin",
+      "length": 12918784,
+      "sha256": "5662f3866f83e33bab217f80ac8e9a6267ae94842c0727f77019355cc2cb3a95"
+    }
+  ],
+  "note": "Local export from the user's own game; do not redistribute retail payloads."
+}

@@ -1,0 +1,175 @@
+<title>Cleveland Stadium 1993</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Source+Sans+3:wght@400;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+/* Layout: one wide 3D viewport with preset camera stops, then a plain spec sheet underneath. */
+:root{
+  --bg:#eef0ee; --panel:#ffffff; --fg:#1d2320; --muted:#5b6660; --line:#d5dbd6;
+  --accent:#b0331f; --accent-ink:#ffffff; --sky:#9fb9cf; --chip:rgba(255,255,255,.78); --chip-ink:#1b2530;
+  --display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"Source Sans 3","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#121614; --panel:#1b201d; --fg:#e7ece8; --muted:#9aa59e; --line:#2c3430;
+  --accent:#e0664f; --accent-ink:#1a0d0a; --sky:#6f8aa3; --chip:rgba(18,22,20,.78); --chip-ink:#e7ece8; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121614; --panel:#1b201d; --fg:#e7ece8; --muted:#9aa59e; --line:#2c3430;
+  --accent:#e0664f; --accent-ink:#1a0d0a; --sky:#6f8aa3; --chip:rgba(18,22,20,.78); --chip-ink:#e7ece8; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.5}
+.wrap{max-width:1180px;margin:0 auto;padding-inline:16px;padding-block:20px 40px;display:grid;gap:18px}
+header{display:grid;gap:6px}
+h1{font-family:var(--display);font-weight:700;font-size:clamp(28px,4vw,40px);letter-spacing:.01em;margin:0;text-transform:uppercase;text-wrap:balance}
+h1 span{color:var(--accent)}
+.sub{color:var(--muted);margin:0;max-width:75ch}
+.tag{display:inline-block;font:600 12px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:1px 7px;margin-right:6px;vertical-align:2px}
+.stage{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--sky);aspect-ratio:16/9;max-width:100%}
+@media (max-width:640px){.stage{aspect-ratio:4/5}}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hint{position:absolute;left:12px;bottom:10px;font:12px var(--mono);color:var(--chip-ink);background:var(--chip);padding:3px 8px;border-radius:4px}
+.load{position:absolute;inset:0;display:grid;place-items:center;font:600 14px var(--body);color:var(--chip-ink)}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.controls .label{font:600 12px var(--body);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-right:4px}
+button{font:600 14px var(--body);border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:7px 12px;border-radius:6px;cursor:pointer}
+button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
+.card h2{font-family:var(--display);font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:20px;margin:0 0 8px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0}
+dt{color:var(--muted)} dd{margin:0;font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums}
+.legend{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.legend li{display:grid;grid-template-columns:14px 1fr auto;align-items:center;gap:8px;font-size:14px}
+.legend .m{color:var(--muted);font:12px var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.sw{width:14px;height:14px;border-radius:3px;border:1px solid var(--line)}
+ul.notes{margin:0;padding-left:18px;display:grid;gap:4px}
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Cleveland Municipal Stadium <span>1993</span></h1>
+    <p class="sub"><span class="tag">WM10</span>The model as installed in Landmark Coliseum for APF 2K8: inside only, with Cleveland colours. Drag to orbit, scroll or pinch to zoom.</p>
+  </header>
+
+  <div class="stage">
+    <canvas id="view" aria-label="3D model of Cleveland Municipal Stadium, WM6 build"></canvas>
+    <div class="load" id="load">Building stadium…</div>
+    <div class="hint">1 grid square = 10 m</div>
+  </div>
+
+  <div class="controls" role="group" aria-label="Camera">
+    <span class="label">Camera</span>
+    <button id="cam-aerial" aria-pressed="true">Aerial, lakefront side</button>
+    <button id="cam-west">Aerial over the west curve</button>
+    <button id="cam-press">Upper deck, 20-yard line</button>
+    <button id="cam-pound">Dawg Pound</button>
+    <button id="cam-top">Plan</button>
+  </div>
+  <div class="controls" role="group" aria-label="Layers">
+    <span class="label">Layers</span>
+    <button id="tog-roof" aria-pressed="true">Roof, steel, scoreboard</button>
+    <button id="tog-seats" aria-pressed="true">Seats</button>
+    <button id="tog-field" aria-pressed="true">Game's own field</button>
+  </div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Dimensions in the model</h2>
+      <dl id="dims"></dl>
+    </section>
+    <section class="card">
+      <h2>Parts and Landmark slots</h2>
+      <ul class="legend" id="legend"></ul>
+    </section>
+    <section class="card">
+      <h2>What changed since WM6</h2>
+      <ul class="notes">
+        <li>WM7–WM8: the game's own field now shows out to its real edge, which reaches 67 m on one side and 74.6 m on the other. My grass fills only the rest, out to the dirt track.</li>
+        <li>WM10: the scoreboard moved out of Landmark's light-ring slot into the dark roof-and-steel material. That slot made it glow like a giant light, which is the likely cause of the glare and the bright helmet reflections.</li>
+        <li>Blue seats with red box seats in the lower deck's first 10 rows; grey concrete, charcoal roof, blue wall padding.</li>
+        <li>Ground lighting map lit across Cleveland's whole floor; clear-weather fog starts at 250 m or more.</li>
+        <li>The exterior walls and towers are left out, as in the game build.</li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const DATA = __DATA__;
+const LABELS = {
+  grass:["Grass surround","slot m14"], track:["Dirt warning track","slot m27"],
+  seat_box:["Red box seats","slot m61"], seat_main:["Blue seats, decks and bleachers","slot m60"],
+  structure:["Concrete stands","slot m10"], dark:["Roof, steel and scoreboard","slot m29"],
+  padwall:["Field-wall padding","slot m28"], lights:["Light banks","slot m31"],
+  ads:["Ad boards","slot m42"], gamefield:["Game's own field (not in the model)","game"]
+};
+const legend=document.getElementById('legend');
+for(const [k,p] of Object.entries(DATA.parts)){
+  const li=document.createElement('li');
+  li.innerHTML=`<span class="sw" style="background:${p.c}"></span><span>${LABELS[k][0]}</span><span class="m">${k==='gamefield'?'':p.v.toLocaleString()+' v · '}${LABELS[k][1]}</span>`;
+  legend.appendChild(li);
+}
+document.getElementById('dims').innerHTML=DATA.dims.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('');
+
+function b64(s,T){const bin=atob(s);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new T(u.buffer)}
+const canvas=document.getElementById('view');
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new THREE.Scene();
+const sky=new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--sky').trim()||'#9fb9cf');
+scene.background=sky; scene.fog=new THREE.Fog(sky,450,1000);
+const camera=new THREE.PerspectiveCamera(40,1,1,3000);
+const controls=new THREE.OrbitControls(camera,canvas);
+controls.enableDamping=true; controls.target.set(0,10,0); controls.maxPolarAngle=Math.PI*0.495;
+scene.add(new THREE.HemisphereLight(0xdfe9f3,0x5a5044,0.8));
+const sun=new THREE.DirectionalLight(0xfff4e0,0.7); sun.position.set(-120,220,-90); scene.add(sun);
+
+const groups={};
+for(const [k,p] of Object.entries(DATA.parts)){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.BufferAttribute(b64(p.p,Float32Array),3));
+  g.setIndex(new THREE.BufferAttribute(b64(p.i,Uint32Array),1));
+  g.computeVertexNormals();
+  const flat=['grass','track','gamefield'].includes(k);
+  const mat=new THREE.MeshLambertMaterial({color:p.c,side:THREE.DoubleSide,emissive:k==='lights'?0x777755:0x000000,
+     polygonOffset:flat,polygonOffsetFactor:k==='gamefield'?2:1,polygonOffsetUnits:k==='gamefield'?2:1});
+  const m=new THREE.Mesh(g,mat); scene.add(m); groups[k]=m;
+}
+// painted field with yard lines (long axis along z, the same as the game)
+(function(){
+  const c=document.createElement('canvas'); c.width=512; c.height=1024; const x=c.getContext('2d');
+  const W=52.4,L=113.4, s=1024/L, ox=(W-48.77)/2*s, oy=(L-109.73)/2*s;
+  x.fillStyle='#3d6b3a'; x.fillRect(0,0,512,1024);
+  x.fillStyle='#e9efe6'; x.fillRect(ox-1.83*s,oy-1.83*s,48.77*s+3.66*s,109.73*s+3.66*s);
+  x.fillStyle='#3d6b3a'; x.fillRect(ox,oy,48.77*s,109.73*s);
+  x.fillStyle='#8b3a1d'; x.fillRect(ox,oy,48.77*s,9.14*s); x.fillRect(ox,oy+(109.73-9.14)*s,48.77*s,9.14*s);
+  for(let yd=0;yd<=100;yd+=5){const py=oy+(9.14+yd*0.9144)*s; x.fillStyle='#e9efe6'; x.fillRect(ox,py-1.2,48.77*s,2.4);}
+  x.font='bold 40px Arial'; x.fillStyle='#f3e9d8'; x.textAlign='center';
+  x.fillText('BROWNS',256,oy+4.57*s+14);
+  x.save(); x.translate(256,oy+(109.73-4.57)*s); x.rotate(Math.PI); x.fillText('BROWNS',0,14); x.restore();
+  const tex=new THREE.CanvasTexture(c);
+  const m=new THREE.Mesh(new THREE.PlaneGeometry(W,L),new THREE.MeshLambertMaterial({map:tex,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}));
+  m.rotation.x=-Math.PI/2; m.position.y=0.02; scene.add(m); groups.fieldpaint=m;
+  const grid=new THREE.GridHelper(600,60,0x7b8c80,0x8d9d92); grid.position.y=-0.3; scene.add(grid);
+})();
+
+const presets={
+  aerial:[[-190,150,-120],[0,5,0]], west:[[30,150,-250],[0,0,0]], press:[[-92,22,-36],[5,0,10]],
+  pound:[[0,12,86],[0,4,0]], top:[[0.01,420,0],[0,0,0]]
+};
+function go(name){const [p,t]=presets[name];camera.position.set(...p);controls.target.set(...t);controls.update();
+  for(const k in presets){const b=document.getElementById('cam-'+k);b.setAttribute('aria-pressed',k===name?'true':'false')}}
+for(const k in presets) document.getElementById('cam-'+k).addEventListener('click',()=>go(k));
+function toggle(id,keys){const b=document.getElementById(id);b.addEventListener('click',()=>{
+  const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on?'true':'false');
+  keys.forEach(k=>{if(groups[k])groups[k].visible=on});});}
+toggle('tog-roof',['dark']); toggle('tog-seats',['seat_box','seat_main']); toggle('tog-field',['gamefield','fieldpaint']);
+
+function resize(){const r=canvas.parentElement.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(canvas.parentElement); resize(); go('aerial');
+document.getElementById('load').hidden=true;
+(function loop(){controls.update();renderer.render(scene,camera);requestAnimationFrame(loop)})();
+</script>
